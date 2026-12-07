@@ -4,11 +4,11 @@ import { useMemo, useRef, useState } from "react";
 import { useLongPress } from "@/hooks/use-long-press";
 import { IconButton } from "@/components/ui/icon-button";
 import { useTranslations } from "next-intl";
-import { Check, ChevronDown, ChevronRight, Globe, ListTodo, MoreVertical, Pencil, RefreshCw, Share2, Star, Trash2, Cake, User, Users, Plus, Eraser, Palette, RotateCcw, Shuffle } from "@/components/icons";
+import { Check, ChevronDown, ChevronRight, EyeOff, Globe, ListTodo, MoreVertical, Pencil, RefreshCw, Share2, Star, Trash2, Cake, User, Users, Plus, Eraser, Palette, RotateCcw, Shuffle } from "@/components/icons";
 import { cn, formatDateTime } from "@/lib/utils";
 import type { Calendar } from "@/lib/jmap/types";
 import { CalendarColorPicker } from "@/components/settings/calendar-management-settings";
-import { useCalendarStore } from "@/stores/calendar-store";
+import { useCalendarStore, type CalendarViewMode } from "@/stores/calendar-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useTaskStore } from "@/stores/task-store";
 import { useAccountStore } from "@/stores/account-store";
@@ -77,6 +77,10 @@ interface CalendarSidebarPanelProps {
    * by their `localAccountId` and the active account is shown first.
    */
   multiAccountMode?: boolean;
+  /** The view on screen; the calendar's stored view unless given (the Tasks app shows its list whatever that is). */
+  viewMode?: CalendarViewMode;
+  /** The "Tasks" entry that opens the task list (off when Tasks is an app of its own). */
+  showTasksEntry?: boolean;
 }
 
 export function CalendarSidebarPanel({
@@ -94,6 +98,8 @@ export function CalendarSidebarPanel({
   onEditSubscription,
   client,
   multiAccountMode,
+  viewMode: viewModeProp,
+  showTasksEntry = true,
 }: CalendarSidebarPanelProps) {
   const shownName = useCollectionNames();
   const t = useTranslations("calendar");
@@ -113,7 +119,10 @@ export function CalendarSidebarPanel({
   const removeICalSubscription = useCalendarStore((s) => s.removeICalSubscription);
   const setDefaultCalendar = useCalendarStore((s) => s.setDefaultCalendar);
   const updateCalendar = useCalendarStore((s) => s.updateCalendar);
-  const viewMode = useCalendarStore((s) => s.viewMode);
+  const setCalendarSubscribed = useCalendarStore((s) => s.setCalendarSubscribed);
+  const hideUnsubscribedCalendars = useSettingsStore((s) => s.hideUnsubscribedCalendars);
+  const storedViewMode = useCalendarStore((s) => s.viewMode);
+  const viewMode = viewModeProp ?? storedViewMode;
   const hiddenTaskListIds = useCalendarStore((s) => s.hiddenTaskListIds);
   const toggleTaskListVisibility = useCalendarStore((s) => s.toggleTaskListVisibility);
   const [renaming, setRenaming] = useState<Calendar | null>(null);
@@ -472,14 +481,17 @@ export function CalendarSidebarPanel({
     const canCreate = onCreateEvent && !isBirthday && !cal.isTasksOnly && cal.myRights?.mayWriteOwn !== false;
     // The owner names a calendar: a sharee renaming it would rename it for everyone (pim-20).
     const canRename = !!client && !isBirthday && !cal.isShared;
-    const canShare = onShareCalendar && cal.myRights?.mayShare && !cal.isShared;
+    // A calendar shared with the user can be shared on when they hold the share right, like mail folders (#1939).
+    const canShare = onShareCalendar && cal.myRights?.mayShare === true;
     const canSetDefault = !!client && !isBirthday && !cal.isShared && !cal.isDefault;
     const canChangeColor = !!onColorChange;
     const hasColorOverride = !!cal.isShared && !!sharedCalendarColors[sharedCalendarColorKey(cal)];
     const canResetColor = !!onResetColor && hasColorOverride;
+    // Unsubscribing takes a shared calendar out of the sidebar while unsubscribed ones are hidden (#1731).
+    const canUnsubscribe = !!client && hideUnsubscribedCalendars && !!cal.isShared;
     const canClear = onClearCalendar && !isBirthday && cal.myRights?.mayDelete !== false;
     const canDelete = onDeleteCalendar && !isBirthday && !cal.isDefault && !cal.isShared;
-    const showSeparator = (canCreate || canRename || canShare || canSetDefault || canChangeColor || canResetColor) && (canClear || canDelete);
+    const showSeparator = (canCreate || canRename || canShare || canSetDefault || canChangeColor || canResetColor || canUnsubscribe) && (canClear || canDelete);
     const color = cal.color || "#3b82f6";
 
     return (
@@ -528,6 +540,17 @@ export function CalendarSidebarPanel({
             icon={cal.serverColor ? RotateCcw : Shuffle}
             label={tMgmt(cal.serverColor ? 'reset_color' : 'random_color')}
             onClick={() => { closeContextMenu(); onResetColor!(cal); }}
+          />
+        )}
+        {canUnsubscribe && (
+          <ContextMenuItem
+            icon={EyeOff}
+            label={tMgmt('unsubscribe')}
+            testId="calendar-unsubscribe"
+            onClick={() => {
+              closeContextMenu();
+              setCalendarSubscribed(client!, cal.id, false).catch(() => toast.error(tMgmt('error_subscription')));
+            }}
           />
         )}
         {showSeparator && <ContextMenuSeparator />}
@@ -597,7 +620,7 @@ export function CalendarSidebarPanel({
 
   return (
     <div className="mt-4">
-      {enableCalendarTasks && (
+      {enableCalendarTasks && showTasksEntry && (
         <button
           onClick={() => setViewMode('tasks')}
           className="flex items-center gap-2 w-full px-3 mb-2 min-h-8 pointer-coarse:min-h-11 text-sm text-foreground hover:bg-muted transition-colors"

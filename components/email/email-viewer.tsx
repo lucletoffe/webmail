@@ -1,23 +1,26 @@
 "use client";
 
-import { Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useId } from "react";
+import { Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useId, type CSSProperties } from "react";
 import { spamApplicableIn } from "@/lib/spam-applicable";
 import { Email, ContactCard, Identity, Mailbox } from "@/lib/jmap/types";
 import { attachmentDownloadFilename, attachmentsBundleFilename, DEFAULT_ATTACHMENT_TEMPLATE, renamedAttachmentFilename } from "@/lib/download-filename";
+import { HELD_LINK_CSS, holdFrameLinks, releaseFrameLinks } from "@/lib/email-frame-links";
+import { gateMessageLink } from "@/lib/link-gate-holder";
 import { TRANSPARENT_BLOCKED_PIXEL, applyNewTabToAnchor, emailIframeCsp, isExternalResourceUrl, isOpenableLinkHref, plainTextToSafeHtml, sanitizeEmailBodyForIframe, sanitizePlainTextRenderedHtml } from "@/lib/email-sanitization";
 import { getRenderableHtmlBody } from "@/lib/email-body-selection";
 import { mailLanguage } from "@/lib/mail-language";
 import { htmlToReadableText } from "@/lib/html-to-readable-text";
 import { pauseAnimatedImages } from "@/lib/animated-images";
-import { applyMailTextSize, mailFitOptions } from "@/lib/mail-reading";
+import { applyMailTextSize, mailFitOptions, plainReadingMeasure } from "@/lib/mail-reading";
 import { useMailReading } from "@/hooks/use-mail-reading";
 import { useReadAloud } from "@/hooks/use-read-aloud";
+import { useRemoteContentProxyBase } from "@/hooks/use-remote-content-proxy";
 import { ReadAloudBar } from "./read-aloud-bar";
 import { ReaderAttachments, type AttachmentDragProps } from "./reader-attachments";
 import { editAccountOf, useEditAttachment } from "@/hooks/use-edit-attachment";
 import { ReaderViewDialog } from "./reader-view-dialog";
 import { MessagePrint, type MessagePrintFields } from "./message-print";
-import { ConversationMessageMenu } from "./conversation-message-menu";
+import { ConversationMessageMenu, useConversationMessageSource } from "./conversation-message-menu";
 import { CONVERSATION_MESSAGE_ATTR, conversationPrintSource, focusedConversationMessageId, printConversationMessage, printLabels } from "./conversation-print";
 import { buildMessagePrintFields } from "./message-print-fields";
 import { printMessageInWindow } from "./message-print-window";
@@ -31,7 +34,7 @@ import { measureEmailFrameHeight } from "@/lib/email-frame-height";
 import { createFrameSizer } from "@/lib/email-frame-sizer";
 import { forwardFrameKeys } from "@/lib/email-frame-keys";
 import { addAddressToContacts } from "@/lib/contacts/add-from-address";
-import { DARK_PENDING_CLASS, applyEmailDarkMode, emailColorScheme, emailDarkModeCss, emailHasNativeDarkMode as htmlHasNativeDarkMode, resolveColorSchemeMedia } from "@/lib/email-dark-mode";
+import { DARK_PENDING_CLASS, EMAIL_DARK_CANVAS, applyEmailDarkMode, emailColorScheme, emailDarkModeCss, emailHasNativeDarkMode as htmlHasNativeDarkMode, readSurfaceColor, resolveColorSchemeMedia } from "@/lib/email-dark-mode";
 import { fitEmailBodyWidth, type FitOptions } from "@/lib/email-fit-width";
 import { hasFullBleedCanvas } from "@/lib/email-full-bleed";
 import { withBasePath } from "@/lib/browser-navigation";
@@ -59,22 +62,25 @@ import { PluginPanelToggle, panelLabelOf, panelShortcutOf } from "@/components/p
 import type { ComposerMetadata } from "@/lib/plugin-sandbox/composer-registry";
 import { QuickReplyPluginActions } from "./quick-reply-plugin-actions";
 import { quickReplyEnvelope, quickReplyRecipients } from "@/lib/outgoing/quick-reply-envelope";
-import { formatFileSize, cn, formatDate, formatDateTime, formatRelativeAgo, cleanPreview, generateUUID } from "@/lib/utils";
+import { cn, formatDate, formatDateTime, formatRelativeAgo, cleanPreview, generateUUID } from "@/lib/utils";
 import { getEffectiveTimeZone, getWallClock } from "@/lib/timezone";
 import { planToHide, toolbarHideOrder } from "@/lib/toolbar-overflow";
 import { formatScheduledSendAt } from "@/lib/scheduled-send-label";
 import { emailInMailbox, resolveMoveOwnerAccountId } from "@/lib/move-targets";
 import { buildMoveMenu, type MoveMenuModel } from "@/lib/move-menu";
-import { emailDisplayDate } from "@/lib/email-date";
+import { emailListDate } from "@/lib/email-date";
 import { TagBadge } from "./tag-badge";
 import { TagPicker } from "./tag-picker";
 import { useMeasuredTagDisplay } from "@/hooks/use-tag-display";
 import { useKeywordFormat } from "@/hooks/use-keyword-format";
 import { useAccountTags, useEmailTagScope, type TagScope } from "@/hooks/use-account-tags";
 import { getEmailTagIds, emailKeyFor } from "@/lib/thread-utils";
-import { getSecurityStatus, extractListHeaders, getSenderVerification } from "@/lib/email-headers";
+import { extractListHeaders } from "@/lib/email-headers";
 import { emailToReadView } from "@/lib/plugin-projection";
-import type { EmailReadView, ExternalLinkContext } from "@/lib/plugin-types";
+import { askReplyIdentity, hasReplyIdentityPlugins } from "@/lib/plugin-reply-identity";
+import { deliveryAddresses } from "@/lib/reply-identity";
+import { toUnicodeEmail } from "@/lib/idn";
+import type { ExternalLinkContext } from "@/lib/plugin-types";
 import { ViewSourceDialog } from "./view-source-dialog";
 import { MoveFolderList, moveMenuIsEmpty, useMoveMenu } from "./move-target-list";
 import { useChooseMoveFolder } from "./move-to-dialog";
@@ -105,14 +111,10 @@ import {
   Image,
   Tag,
   X,
-  Check,
-  AlertTriangle,
-  Minus,
   ShieldCheck,
   ShieldAlert,
   Undo,
   Copy,
-  Brain,
   Keyboard,
   Phone,
   Building,
@@ -161,7 +163,11 @@ import { readability } from "@/lib/plugin-sandbox/assistant/b.projection";
 import { useThemeStore } from "@/stores/theme-store";
 import { EmailIdentityBadge } from "./email-identity-badge";
 import { ExternalSenderChip } from "./external-sender-chip";
+import { NotesAfter, NotesSummaryLine, TeamNoteArea, TeamNotesProvider, useHasNotesAfter } from "@/components/team-mailboxes/team-conversation";
+import { requestNoteField, useTeamOf, useTeamState } from "@/components/team-mailboxes/use-team";
+import { TeamAssigneeLine, useTeamActions } from "@/components/team-mailboxes/team-actions";
 import { ReceivedLabelChip } from "./received-label-chip";
+import { ImportanceChip } from "./importance-chip";
 import { UnsubscribeBanner } from "./unsubscribe-banner";
 import { CalendarInvitationBanner } from "./calendar-invitation-banner";
 import { ReadReceiptBanner } from "./read-receipt-banner";
@@ -172,7 +178,6 @@ import { findCalendarAttachment, isCalendarMimeType } from "@/lib/calendar-invit
 import { RecipientPopover, RecipientCardPopover, type CardAnchor } from "./recipient-popover";
 import { SenderNameLine } from "./sender-name-line";
 import { AddressText } from "./address-context-menu";
-import { BreakableAddress } from "@/components/ui/breakable-address";
 import { mentionFromLink } from "@/lib/recipient-mentions";
 import { MailtoLink } from "@/components/ui/mailto-link";
 import { requestInternalMailto } from "@/lib/protocol-handlers/mailto";
@@ -193,7 +198,7 @@ import { VerificationCodeChip } from "./verification-code-chip";
 import { StructuredMailCards } from "./structured-mail/structured-mail-cards";
 import { BookingCalendarActions } from "./structured-mail/booking-calendar-actions";
 import { useStructuredMail } from "./structured-mail/use-structured-mail";
-import { ConversationEmailBody, type ConversationAttachmentHandler, useConversationExternalContent, useMarkReadWhenShown } from "./thread-conversation-view";
+import { ConversationEmailBody, type ConversationAttachmentHandler, useConversationExternalContent, useMarkReadWhenShown, conversationVisibleAttachments } from "./thread-conversation-view";
 import type { TnefAttachment } from "@/lib/tnef";
 import { PluginSlot } from "@/components/plugins/plugin-slot";
 import { PluginActions, useMessageActionTarget, type MessageActionTarget } from "@/components/plugins/plugin-actions";
@@ -205,6 +210,7 @@ import { ResizeHandle } from "@/components/layout/resize-handle";
 import { emailHooks, renderHooks } from "@/lib/plugin-hooks";
 import { emitThreadExpand } from "@/lib/plugin-thread-expand";
 import { gateLinkClick, linkCheckActive, linkText, resolveExternalLink } from "@/lib/plugin-hook-result";
+import { gateAppLinkClick, isPlainLinkClick, openCheckedLink } from "@/lib/sidebar-app-links";
 import type { AttachmentInfo, AttachmentPreview } from "@/lib/plugin-types";
 import { useAttachmentDrag, isDragOutSupported, type AttachmentDragSource } from "@/hooks/use-attachment-drag";
 import type { IJMAPClient } from "@/lib/jmap/client-interface";
@@ -212,8 +218,10 @@ import { useArchiveActionEnabled } from "@/lib/archive-gate";
 import { archiveInboxTarget } from "@/lib/archive-inbox";
 import { useRemoteContentBlockedByOrg, useRemoteContentHeldBack } from "@/hooks/use-third-party-mode";
 import { useSenderWarning } from "@/hooks/use-sender-warning";
+import { usePluginSender } from "@/hooks/use-plugin-sender";
 import { useBrandDomain } from "@/hooks/use-brand-domain";
 import { BrandVerifiedBadge } from "@/components/email/brand-verified-badge";
+import { MessageDetailsPanel, MessageRecipientsLine, senderCheckText } from "./message-details";
 
 /** The More menu's two drill-downs: a folder list and a tag list. */
 type MoreMenuSub = MessageSubmenuKey;
@@ -232,6 +240,9 @@ const TOOLBAR_PRIORITY_ACTIONS: Record<string, MessageActionKey> = {
   '10': 'open_window',
   '11': 'extra:view_mode',
   '12': 'extra:fullscreen',
+  // Team mailboxes only (lib/team-mailboxes). Assignment and Done sit in
+  // the line under the subject, and in the ⋮ menu.
+  '13': 'extra:team_note',
 };
 /**
  * The reader toolbar's buttons that stay: Reply (1), Reply all (2), Forward
@@ -257,7 +268,7 @@ const NO_RENAMES: AttachmentRenames = { emailId: undefined, names: {} };
 const SAVED_FILE_OMIT: readonly MessageActionKey[] = [
   'edit_draft', 'forward_as_attachment', 'restore', 'archive', 'delete', 'remove_from_folder',
   'read', 'star', 'pin', 'tag', 'spam', 'report_phishing', 'copy_message_link',
-  'copy_conversation_link', 'open_window', 'export',
+  'copy_conversation_link', 'create_event', 'open_window', 'export',
 ];
 
 /** Whatever a sub-view offers to act on, in the order it is read out. */
@@ -273,6 +284,8 @@ export interface EmailViewerProps {
   onForward?: () => void;
   onForwardAsAttachment?: () => void;
   onDelete?: () => void;
+  /** Delete every message of the open conversation the list holds; only while it has more than one (#1885). */
+  onDeleteConversation?: () => void;
   onArchive?: () => void;
   onToggleStar?: () => void;
   /**
@@ -284,9 +297,10 @@ export interface EmailViewerProps {
   onDownloadAttachment?: (blobId: string, name: string, type?: string, forceDownload?: boolean, source?: EmailBlobContext) => void;
   /** Resolves false when nothing was sent (the user went back), so the text stays. */
   /** `composerId`: the id plugins know the quick reply by, for its send checks. */
-  onQuickReply?: (body: string, extra?: { composerId?: string }) => Promise<boolean | void>;
+  /** `identityId`: the identity a plugin picked for it (onSelectReplyIdentity). */
+  onQuickReply?: (body: string, extra?: { composerId?: string; identityId?: string }) => Promise<boolean | void>;
   /** Keeps the typed quick reply as a draft before an automatic sign-out (lib/compose-flush-registry.ts). */
-  onSaveQuickReplyDraft?: (body: string) => Promise<void>;
+  onSaveQuickReplyDraft?: (body: string, extra?: { identityId?: string }) => Promise<void>;
   onMarkAsSpam?: () => void;
   onUndoSpam?: () => void;
   onMoveToMailbox?: (mailboxId: string) => void;
@@ -347,6 +361,8 @@ export interface EmailViewerProps {
    */
   replyDraft?: { preview?: string; onEdit: () => void; onDiscard: () => void } | null;
   onEditDraft?: () => void;
+  /** In Sent: a new message filled in as this one went out (#1781). */
+  onEditAsNew?: () => void;
   onCancelScheduledForEdit?: () => void;
   /** Stop a scheduled message from going out; it goes back to Drafts. */
   onCancelScheduledSend?: () => void;
@@ -504,35 +520,6 @@ function attachmentCopyName(attachment: EffectiveAttachment): string {
 function getPostalMimeAttachmentSize(attachment: PostalMimeAttachment): number {
   const bytes = getAttachmentContentBytes(attachment);
   return bytes?.byteLength ?? 0;
-}
-
-// Helper to render clickable recipient elements with popovers
-function renderClickableRecipients(
-  recipients: Array<{ name?: string; email: string }>,
-  currentUserEmail: string | undefined,
-  t: (key: string, params?: Record<string, string | number>) => string,
-  onViewContact?: (contact: ContactCard | null, email: string) => void,
-  maxVisible: number = 2
-) {
-  const visible = recipients.slice(0, maxVisible);
-  return visible.map((r, index) => {
-    const isMe = currentUserEmail &&
-      (r.email.toLowerCase() === currentUserEmail.toLowerCase() ||
-       r.email.toLowerCase().startsWith(currentUserEmail.toLowerCase().split('@')[0] + '+'));
-
-    return (
-      <span key={r.email + index} className="inline-flex items-center">
-        <RecipientPopover
-          name={r.name}
-          email={r.email}
-          displayLabel={isMe ? t('recipient_me') : undefined}
-          onViewContact={onViewContact}
-          className="text-sm"
-        />
-        {index < visible.length - 1 && <span className="text-muted-foreground">,</span>}
-      </span>
-    );
-  });
 }
 
 // Contact sidebar panel that slides in from the right on desktop
@@ -913,9 +900,12 @@ function ConversationDate({ date, timeFormat, variant, className }: { date: stri
  */
 function MvConversationCard({ email, onOpen, timeFormat, compact, shortDates }: { email: Email; onOpen?: (email: Email) => void; timeFormat: '12h' | '24h'; compact?: boolean; shortDates?: boolean }) {
   const tSidebar = useTranslations('sidebar');
-  const sender = email.from?.[0];
+  // A plugin may show another sender than From (onSenderResolve, #633).
+  const pluginSender = usePluginSender(email);
+  const sender = pluginSender ?? email.from?.[0];
   const senderWarning = useSenderWarning(email);
-  const brandDomain = useBrandDomain(email);
+  // A brand logo vouches for From's domain, not for a sender a plugin shows.
+  const brandDomain = useBrandDomain(pluginSender ? undefined : email);
   const unread = !email.keywords?.$seen;
   return (
     <button
@@ -938,7 +928,7 @@ function MvConversationCard({ email, onOpen, timeFormat, compact, shortDates }: 
               {email.scheduledSendAt ? formatScheduledSendAt(email.scheduledSendAt, timeFormat) : tSidebar('scheduled')}
             </span>
           )}
-          <ConversationDate date={emailDisplayDate(email)} timeFormat={timeFormat} variant={compact ? 'list' : shortDates ? 'short' : 'mv'} />
+          <ConversationDate date={emailListDate(email)} timeFormat={timeFormat} variant={compact ? 'list' : shortDates ? 'short' : 'mv'} />
         </span>
         <span className="block text-sm text-muted-foreground truncate">{cleanPreview(email.preview)}</span>
       </span>
@@ -946,43 +936,11 @@ function MvConversationCard({ email, onOpen, timeFormat, compact, shortDates }: 
   );
 }
 
-/** True when a click landed on something inside `container` that acts on its own (a button, a link, a field). */
-function isInteractiveClick(target: EventTarget | null, container: HTMLElement): boolean {
+/** Ignore action controls and clicks that bubble from a portalled menu or dialog. */
+function ignoreConversationHeaderClick(target: EventTarget | null, container: HTMLElement): boolean {
+  if (!(target instanceof Node) || !container.contains(target)) return true;
   const el = target instanceof Element ? target.closest('button, a, input, textarea, select, [role="button"], [role="menuitem"]') : null;
   return !!el && el !== container && container.contains(el);
-}
-
-/**
- * The sender, recipients, dates and ids of an unfolded conversation message,
- * as the open message's details panel lists them.
- */
-function MvConversationDetails({ email, timeFormat, className }: { email: Email; timeFormat: '12h' | '24h'; className?: string }) {
-  const t = useTranslations('email_viewer');
-  const addresses = (list?: { name?: string | null; email?: string | null }[]) =>
-    (list ?? []).map((a) => (a.name && a.email ? `${a.name} <${a.email}>` : a.email || a.name || '')).join(', ');
-  const fullDate = (iso: string) =>
-    formatDateTime(iso, timeFormat, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  const rows: [string, string | undefined][] = [
-    [t('from'), addresses(email.from)],
-    [t('reply_to_label').replace(':', ''), addresses(email.replyTo)],
-    [t('to'), addresses(email.to)],
-    [t('cc'), addresses(email.cc)],
-    [t('bcc'), addresses(email.bcc)],
-    [t('details.sent'), email.sentAt ? fullDate(email.sentAt) : undefined],
-    [t('details.received'), fullDate(email.receivedAt)],
-    [t('subject'), email.subject],
-    [t('headers.message_id'), email.messageId],
-  ];
-  return (
-    <dl className={cn("grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 pb-3 text-xs", className)} data-mv-conversation-details="" data-plugin-list-avoid="">
-      {rows.filter(([, value]) => value).map(([label, value]) => (
-        <Fragment key={label}>
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="text-foreground min-w-0 break-words">{value}</dd>
-        </Fragment>
-      ))}
-    </dl>
-  );
 }
 
 /**
@@ -1003,10 +961,17 @@ export function MvExpandedConversationCard({
   blobSource,
   compact,
   shortDates,
+  onCard,
+  currentUserEmail,
+  onViewContact,
 }: {
   email: Email;
   timeFormat: '12h' | '24h';
+  currentUserEmail?: string;
+  onViewContact?: (contact: ContactCard | null, email: string) => void;
   compact?: boolean;
+  /** Inside the reader's message card (reading width about 80 characters). */
+  onCard?: boolean;
   /** The default layout's short date instead of Gmail's long one. */
   shortDates?: boolean;
   onCollapse: (email: Email) => void;
@@ -1022,11 +987,25 @@ export function MvExpandedConversationCard({
   const keyTip = useKeyTip();
   const tSidebar = useTranslations('sidebar');
   const externalContent = useConversationExternalContent();
-  const sender = email.from?.[0];
+  // A plugin may show another sender than From (onSenderResolve, #633).
+  const pluginSender = usePluginSender(email);
+  const sender = pluginSender ?? email.from?.[0];
   const senderWarning = useSenderWarning(email);
-  const brandDomain = useBrandDomain(email);
+  // A brand logo vouches for From's domain, not for a sender a plugin shows.
+  const brandDomain = useBrandDomain(pluginSender ? undefined : email);
   const hasBody = !!email.bodyValues;
   const [showDetails, setShowDetails] = useState(false);
+  // The details panel, as the open message has it (#1744).
+  const hideInlineImageAttachments = useSettingsStore((state) => state.hideInlineImageAttachments);
+  const mailViewMode = useSettingsStore((state) => state.mailViewMode);
+  const client = useAuthStore((state) => state.client);
+  const hasDetailsSlotOffers = usePluginSlotOffers('email-details-section').length > 0;
+  const pluginEmailView = useMemo(
+    () => (showDetails && hasDetailsSlotOffers
+      ? { ...emailToReadView(email), ...readability(!blobSource || blobSource.client === client) }
+      : null),
+    [showDetails, hasDetailsSlotOffers, email, blobSource, client],
+  );
   const loadRequested = useRef(false);
   useEffect(() => {
     if (hasBody || loadRequested.current || !onLoadBody) return;
@@ -1037,6 +1016,7 @@ export function MvExpandedConversationCard({
   useMarkReadWhenShown(email, true, onMarkRead ? () => onMarkRead(email) : undefined);
   // Print in its own ⋮: this message alone, once its body is here.
   const devices = useDevicePolicy(email);
+  const { canViewSource } = useConversationMessageSource(email, blobSource);
   const onPrint = devices.noPrint || !hasBody
     ? undefined
     : () => { printConversationMessage(email.id, printLabels(t)); };
@@ -1051,7 +1031,7 @@ export function MvExpandedConversationCard({
         tabIndex={0}
         aria-expanded
         onClick={(e) => {
-          if (isInteractiveClick(e.target, e.currentTarget)) return;
+          if (ignoreConversationHeaderClick(e.target, e.currentTarget)) return;
           if (window.getSelection()?.toString()) return;
           onCollapse(email);
         }}
@@ -1083,24 +1063,19 @@ export function MvExpandedConversationCard({
             )}
             <ExternalSenderChip from={email.from} accountId={email.sourceClientAccountId} className="self-center" />
             <ReceivedLabelChip email={email} className="self-center" />
-            <ConversationDate date={emailDisplayDate(email)} timeFormat={timeFormat} variant={compact ? 'list' : shortDates ? 'short' : 'mv'} />
+            <ImportanceChip email={email} className="self-center" />
+            <ConversationDate date={emailListDate(email)} timeFormat={timeFormat} variant={compact ? 'list' : shortDates ? 'short' : 'mv'} />
           </span>
-          <button
-            type="button"
-            onClick={() => setShowDetails((v) => !v)}
-            aria-expanded={showDetails}
-            data-mv-conversation-details-toggle=""
-            className="flex items-center gap-0.5 max-w-full text-xs text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <span className="truncate">
-              {email.to && email.to.length > 0
-                ? `${t('to')} ${email.to.map((a) => a.name || a.email).join(', ')}`
-                : t(showDetails ? 'hide_details' : 'show_details')}
-            </span>
-            {showDetails ? <ChevronUp className="w-3 h-3 flex-shrink-0" /> : <ChevronDown className="w-3 h-3 flex-shrink-0" />}
-          </button>
+          <MessageRecipientsLine
+            email={email}
+            currentUserEmail={currentUserEmail}
+            onViewContact={onViewContact}
+            expanded={showDetails}
+            onToggle={() => setShowDetails((v) => !v)}
+            phone={compact}
+          />
         </span>
-        {(showReplies || onPrint) && (
+        {(showReplies || onPrint || canViewSource) && (
           <span className="flex items-center gap-1 -my-2 -me-2 flex-shrink-0" data-mv-conversation-actions="">
             {showReplies && onReply && (
               <button
@@ -1135,7 +1110,7 @@ export function MvExpandedConversationCard({
                 <Forward className="w-5 h-5" />
               </button>
             )}
-            <ConversationMessageMenu onPrint={onPrint} />
+            <ConversationMessageMenu email={email} blobSource={blobSource} onPrint={onPrint} />
           </span>
         )}
       </div>
@@ -1147,7 +1122,22 @@ export function MvExpandedConversationCard({
           </span>
         </div>
       )}
-      {showDetails && <MvConversationDetails email={email} timeFormat={timeFormat} className={compact ? "px-4" : "ps-[80px] pe-6"} />}
+      {showDetails && (
+        <div data-mv-conversation-details="">
+          <MessageDetailsPanel
+            email={email}
+            timeFormat={timeFormat}
+            currentUserEmail={currentUserEmail}
+            onViewContact={onViewContact}
+            brandDomain={brandDomain}
+            attachments={conversationVisibleAttachments(email, hideInlineImageAttachments, mailViewMode === 'plain')}
+            listHeaders={email.headers ? extractListHeaders(email.headers) : null}
+            pluginEmailView={pluginEmailView}
+            hasPluginSection={hasDetailsSlotOffers}
+            className={compact ? "px-4" : "ps-[80px] pe-6"}
+          />
+        </div>
+      )}
       {hasBody ? (
         <ConversationEmailBody
           email={email}
@@ -1158,6 +1148,7 @@ export function MvExpandedConversationCard({
           blobSource={blobSource}
           className={cn("pb-4", compact ? "px-4" : "ps-[80px] pe-6")}
           bodyStyle={{ paddingBlock: '0.25rem 0.5rem' }}
+          onCard={onCard}
         />
       ) : (
         <div className={cn("pb-4 pt-1 space-y-2 animate-pulse", compact ? "px-4" : "ps-[80px] pe-6")} data-mv-conversation-loading="">
@@ -1188,13 +1179,20 @@ export function MvConversationRun({ emails, onOpen, timeFormat, collapseLongRun,
 }) {
   const tPane = useTranslations('conversation_pane');
   const [showAll, setShowAll] = useState(false);
+  // Team notes sit after the message they follow, and never fold away.
+  const hasNotesAfter = useHasNotesAfter();
   if (emails.length === 0) return null;
   const isExpanded = (e: Email) => !!renderExpanded && !!expandedIds?.has(e.id);
-  const renderOne = (e: Email) => isExpanded(e)
-    ? <Fragment key={e.id}>{renderExpanded!(e)}</Fragment>
-    : <MvConversationCard key={e.id} email={e} onOpen={onOpen} timeFormat={timeFormat} compact={compact} shortDates={shortDates} />;
+  const renderOne = (e: Email) => (
+    <Fragment key={e.id}>
+      {isExpanded(e)
+        ? renderExpanded!(e)
+        : <MvConversationCard email={e} onOpen={onOpen} timeFormat={timeFormat} compact={compact} shortDates={shortDates} />}
+      <NotesAfter emailId={e.id} />
+    </Fragment>
+  );
   const middle = emails.slice(1, -1);
-  if (!collapseLongRun || showAll || emails.length <= 3 || middle.some(isExpanded)) {
+  if (!collapseLongRun || showAll || emails.length <= 3 || middle.some(isExpanded) || middle.some((e) => hasNotesAfter(e.id))) {
     return <>{emails.map(renderOne)}</>;
   }
   return (
@@ -1257,15 +1255,6 @@ function MvPager({
   );
 }
 
-/**
- * The plugin slot under one "more details" category. Props are memoised so
- * re-renders of the viewer don't post them to the plugin again.
- */
-function DetailsCategorySlot({ email, category }: { email: EmailReadView | null; category: string | null }) {
-  const props = useMemo(() => ({ email, category }), [email, category]);
-  return <PluginSlot name="email-details-section" className="mt-2 empty:mt-0" extraProps={props} />;
-}
-
 /** Narrowest the message may get next to a plugin panel before the panel collapses. */
 const MIN_READER_WIDTH = 480;
 const NO_BODY_SELECTION = { text: '' };
@@ -1312,7 +1301,7 @@ interface ReaderMoreMenuProps {
 /** The reader's ⋮ on a desktop: the row's context menu, anchored to the button (R6). */
 function ReaderMoreMenu({ menu, options, label, mailboxes, moveHeading, selectedMailbox, onMoveToMailbox, onSetTag, pluginEntries }: ReaderMoreMenuProps) {
   const { email } = options;
-  const { copyTargets, copyToAccount } = useCopyToAccount(email, true);
+  const { ownTarget, copyTargets, copyToAccount } = useCopyToAccount(email, true);
   return (
     <EmailContextMenu
       email={email}
@@ -1331,9 +1320,11 @@ function ReaderMoreMenu({ menu, options, label, mailboxes, moveHeading, selected
       onForward={options.onForward}
       onForwardAsAttachment={options.onForwardAsAttachment}
       onEditDraft={options.onEditDraft}
+      onEditAsNew={options.onEditAsNew}
       onArchive={options.onArchive}
       onMoveToInbox={options.onMoveToInbox}
       onDelete={options.onDelete}
+      onDeleteConversation={options.onDeleteConversation}
       onMarkAsRead={options.onMarkAsRead}
       onToggleStar={options.onToggleStar}
       onTogglePinned={options.onTogglePinned}
@@ -1343,6 +1334,7 @@ function ReaderMoreMenu({ menu, options, label, mailboxes, moveHeading, selected
       onMoveToMailbox={options.canMove ? onMoveToMailbox : undefined}
       onSetTag={onSetTag}
       copyTargets={copyTargets}
+      copyOwn={ownTarget}
       onCopyToAccount={(accountId, mailboxId) => void copyToAccount([email], accountId, mailboxId)}
       onExport={options.onExport}
       onPrint={options.onPrint}
@@ -1402,10 +1394,12 @@ function ReaderMorePanelBody({
   const { email } = options;
   const locale = useLocale();
   const { tagColor } = useKeywordFormat(tagScope);
-  const { copyTargets, copyToAccount } = useCopyToAccount(email, true);
+  const { ownTarget, copyTargets, copyToAccount } = useCopyToAccount(email, true);
+  // A copy into the message's own login: the folders Move offers (#1888).
+  const ownCopy = ownTarget && !moveMenuIsEmpty(moveModel) ? ownTarget : null;
   const entries = useMessageActionList({
     ...options,
-    canCopyToAccount: copyTargets.length > 0,
+    canCopyToAccount: !!ownCopy || copyTargets.length > 0,
     rules: !!rulesTarget,
   });
 
@@ -1421,6 +1415,20 @@ function ReaderMorePanelBody({
   if (sub === 'copy_to_account') {
     return (
       <>
+        {ownCopy && (
+          <div>
+            {copyTargets.length > 0 && (
+              <div className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground truncate" title={ownCopy.label}>{ownCopy.label}</div>
+            )}
+            <MoveFolderList
+              variant="panel"
+              noRecent
+              model={moveModel}
+              testIdPrefix="copy-to-folder:"
+              onPick={(mailboxId) => { void copyToAccount([email], ownCopy.accountId, mailboxId); close(); }}
+            />
+          </div>
+        )}
         {copyTargets.map((target) => {
           const model = buildMoveMenu(target.mailboxes.filter((m) => !m.isShared), { locale });
           return (
@@ -1513,6 +1521,7 @@ export function EmailViewer({
   onForward,
   onForwardAsAttachment,
   onDelete,
+  onDeleteConversation,
   onArchive,
   onToggleStar,
   onMarkAsRead,
@@ -1544,6 +1553,7 @@ export function EmailViewer({
   replyComposerOpen,
   replyDraft,
   onEditDraft,
+  onEditAsNew,
   onCancelScheduledForEdit,
   onCancelScheduledSend,
   onRescheduleScheduled,
@@ -1581,7 +1591,11 @@ export function EmailViewer({
   // The policy of the message's own account: in the unified inbox or a Pro
   // tab that may be another signed-in account than the active one.
   const remoteBlockedByOrg = useRemoteContentBlockedByOrg(email?.sourceClientAccountId);
-  const brandDomain = useBrandDomain(email);
+  // A plugin may show another sender than From (onSenderResolve, #633); the
+  // header shows it, everything that acts on the sender keeps From.
+  const pluginSender = usePluginSender(email);
+  // A brand logo vouches for From's domain, not for a sender a plugin shows.
+  const brandDomain = useBrandDomain(pluginSender ? undefined : email);
   // Also true while the policy is still loading: trust can't unblock yet.
   const remoteHeldBack = useRemoteContentHeldBack(email?.sourceClientAccountId);
   const tThirdParty = useTranslations('third_party');
@@ -1694,6 +1708,20 @@ export function EmailViewer({
   const mvBefore = mvOpenIndex > 0 ? mvConversation!.slice(0, mvOpenIndex) : [];
   const mvAfter = mvOpenIndex >= 0 ? mvConversation!.slice(mvOpenIndex + 1) : [];
   const mvConversationIds = mvOpenIndex >= 0 ? mvConversation!.map((e) => e.id).join(',') : '';
+  // Team mailboxes: the notes of the conversation on screen (or of the single message).
+  const teamOfEmail = useTeamOf(email);
+  // A member who may only read gets no Note button anywhere (until the team
+  // has loaded it counts as allowed).
+  const teamOfEmailState = useTeamState(teamOfEmail?.ref.key);
+  const teamNoteAllowed = !!teamOfEmail && teamOfEmailState?.canWrite !== false
+    && teamOfEmail.client.getAccountInfo?.(teamOfEmail.ref.accountId)?.isReadOnly !== true;
+  const teamActions = useTeamActions(email && !email.isScheduled && !email.keywords?.$draft ? email : null);
+  const tTeam = useTranslations('team_mailboxes');
+  const teamMessages = useMemo(
+    () => (mvOpenIndex >= 0 ? mvConversation! : email ? [email] : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by ids
+    [mvConversationIds, email?.id, mvOpenIndex >= 0],
+  );
   const threadSummaryProps = useMemo(
     () => ({ threadId: email?.threadId ?? null, emailIds: mvConversationIds ? mvConversationIds.split(',') : [], deviceType: isMobile ? 'mobile' : isCompact ? 'tablet' : 'desktop' }),
     [email?.threadId, mvConversationIds, isMobile, isCompact],
@@ -1790,6 +1818,10 @@ export function EmailViewer({
         : blobSource ?? resolveEmailBlobContext(target, client)}
       onDownloadAttachment={(blobId, name, type, source) => onDownloadAttachment?.(blobId, name, type, false, source)}
       compact={mvMobileViewer}
+      // Called by the conversation run while it renders, after `readingCard` is set.
+      onCard={readingCard}
+      currentUserEmail={currentUserEmail}
+      onViewContact={handleViewContactSidebar}
     />
   );
   // Mountain View's toolbars are icon-only, on the phone as on the desktop.
@@ -1882,6 +1914,7 @@ export function EmailViewer({
     }
   }, [onRescheduleScheduled, t, tComposer, scheduledSendAt, timeFormat]);
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
+  const activeThemeId = useThemeStore((state) => state.activeThemeId);
   const { startTour } = useTour();
   // The details panel belongs to the message it was opened on: the next
   // message opens without it (mail-7).
@@ -1927,10 +1960,32 @@ export function EmailViewer({
   const quickReplyPlaceholder = quickReplyNames
     ? tWords('quick_reply_to', { names: quickReplyNames })
     : t('quick_reply_placeholder');
+  // The quick reply's message and account, for the plugin pick below and
+  // the plugin actions' id.
+  const quickReplyKey = email ? JSON.stringify([email.id, activeAccountId, email.sourceClientAccountId, email.sourceAccountId]) : '';
+  // The identity a plugin picked for this quick reply (onSelectReplyIdentity),
+  // asked once the user starts on it, once per message and account.
+  const [quickReplyPluginIdentity, setQuickReplyPluginIdentity] = useState<{ key: string; id: string | null } | null>(null);
+  const quickReplyPluginIdentityId = quickReplyPluginIdentity?.key === quickReplyKey ? quickReplyPluginIdentity.id : null;
+  const quickReplyStarted = quickReplyEnabled && (isQuickReplyFocused || quickReplyText.length > 0);
+  const quickReplyAskedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!quickReplyStarted || !email || quickReplyAskedRef.current === quickReplyKey) return;
+    if (!hasReplyIdentityPlugins()) return;
+    quickReplyAskedRef.current = quickReplyKey;
+    const key = quickReplyKey;
+    const deliveredTo = deliveryAddresses(email.headers);
+    void askReplyIdentity({
+      mode: 'quick-reply',
+      source: { ...email, deliveredTo },
+      identities,
+      identityId: quickReplyEnvelope(email, identities).sendingIdentity?.id ?? null,
+    }).then((id) => setQuickReplyPluginIdentity({ key, id })).catch(() => {});
+  }, [quickReplyStarted, quickReplyKey, email, identities]);
   /** The recipients and identity the quick reply would be sent with. */
   const quickMetadata = (): ComposerMetadata => {
     if (!email) return { subject: '', to: [], attachments: [] };
-    const envelope = quickReplyEnvelope(email, identities);
+    const envelope = quickReplyEnvelope(email, identities, quickReplyPluginIdentityId);
     return {
       subject: email.subject ?? '', to: envelope.recipients, attachments: [],
       identityId: envelope.sendingIdentity?.id,
@@ -1941,36 +1996,43 @@ export function EmailViewer({
   // The id plugins know the quick reply by: its actions' clicks and its send
   // checks (OutgoingEmail.composerId) carry the same one. A new one per
   // message and account, as the actions' key below.
-  const quickReplyKey = email ? JSON.stringify([email.id, activeAccountId, email.sourceClientAccountId, email.sourceAccountId]) : '';
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new id per message and account
   const quickReplyComposerId = useMemo(() => generateUUID(), [quickReplyKey]);
   // The quick reply's Send button shows once it is focused or has text.
-  useComposingSurface(quickReplyEnabled && (isQuickReplyFocused || quickReplyText.length > 0));
+  useComposingSurface(quickReplyStarted);
+  // The address the quick reply goes out from, shown under the box when
+  // there is more than one to choose from.
+  const quickReplyFrom = email && identities.length > 1
+    ? quickReplyEnvelope(email, identities, quickReplyPluginIdentityId).sendingIdentity
+    : undefined;
   // An automatic sign-out keeps typed quick-reply text as a draft; text on
   // its way out as a reply needs none. A reply still waiting on the
   // "Send outside your organisation?" question hasn't gone out: the question
   // is answered with Back and the text kept as a draft.
-  const quickReplyDraftRef = useRef({ text: quickReplyText, sending: isSendingQuickReply, save: onSaveQuickReplyDraft });
-  quickReplyDraftRef.current = { text: quickReplyText, sending: isSendingQuickReply, save: onSaveQuickReplyDraft };
+  const quickReplyDraftRef = useRef({ text: quickReplyText, sending: isSendingQuickReply, save: onSaveQuickReplyDraft, identityId: quickReplyPluginIdentityId });
+  quickReplyDraftRef.current = { text: quickReplyText, sending: isSendingQuickReply, save: onSaveQuickReplyDraft, identityId: quickReplyPluginIdentityId };
   const hasQuickReplyDraft = quickReplyText.trim().length > 0 && !!onSaveQuickReplyDraft;
   useEffect(() => {
     if (!hasQuickReplyDraft) return;
     return registerComposeFlush(async () => {
-      const { text, sending, save } = quickReplyDraftRef.current;
+      const { text, sending, save, identityId } = quickReplyDraftRef.current;
       if (!text.trim() || !save) return;
       if (sending) {
         const confirm = useExternalRecipientConfirmStore.getState();
         if (!confirm.pending) return;
         confirm.cancelAll();
       }
-      await save(text);
+      await (identityId ? save(text, { identityId }) : save(text));
     });
   }, [hasQuickReplyDraft]);
   const handleSendQuickReply = async () => {
     if (!quickReplyText.trim() || !onQuickReply || isSendingQuickReply) return;
     setIsSendingQuickReply(true);
     try {
-      const sent = await onQuickReply(quickReplyText, { composerId: quickReplyComposerId });
+      const sent = await onQuickReply(quickReplyText, {
+        composerId: quickReplyComposerId,
+        ...(quickReplyPluginIdentityId ? { identityId: quickReplyPluginIdentityId } : {}),
+      });
       // Back on a pre-send question keeps what the user typed.
       if (sent !== false) {
         setQuickReplyText("");
@@ -3144,6 +3206,9 @@ export function EmailViewer({
     // the srcDoc rebuild contract described on `emailContent`).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [email, externalContentPolicy, allowExternalContent, remoteHeldBack, pluginBlocksExternal]);
+  // Allowed remote pictures load through this server when the admin turned
+  // that on (#1021); the frame's CSP then names only that folder.
+  const remoteProxyBase = useRemoteContentProxyBase();
 
   // Reported as phishing ($phishing): a banner, its links turned off and
   // no cards (a phishing mail's "booking" is the lure).
@@ -3174,7 +3239,7 @@ export function EmailViewer({
         // Sanitize (no dark mode color transforms - emails render true-to-life
         // in the iframe) and enforce the external-content policy.
         const { html: cleanHtml, blockedExternalContent } =
-          sanitizeEmailBodyForIframe(htmlContent, shouldBlockExternal);
+          sanitizeEmailBodyForIframe(htmlContent, shouldBlockExternal, remoteProxyBase);
 
         return {
           html: cleanHtml,
@@ -3236,7 +3301,7 @@ export function EmailViewer({
     // "Load images" / "Trust sender" buttons (both flip allowExternalContent)
     // intentionally trigger a fresh srcDoc - `shouldBlockExternal` carries that
     // change in, and re-reads the trust selectors on the way.
-  }, [email, shouldBlockExternal, cidBlobUrls, t]);
+  }, [email, shouldBlockExternal, remoteProxyBase, cidBlobUrls, t]);
 
   // Override email content with S/MIME decrypted content when available
   const decodedEmailContent = useMemo(() => {
@@ -3251,7 +3316,7 @@ export function EmailViewer({
     // banner, and the strict iframe CSP via `externalBlocked` (#797).
     const renderHtml = (html: string) => {
       const { html: cleanHtml, blockedExternalContent } =
-        sanitizeEmailBodyForIframe(html, shouldBlockExternal);
+        sanitizeEmailBodyForIframe(html, shouldBlockExternal, remoteProxyBase);
       return {
         html: cleanHtml,
         isHtml: true,
@@ -3281,7 +3346,7 @@ export function EmailViewer({
       return { html: plainToHtml(embeddedEmailText), isHtml: false, hasStyleTag: false, externalBlocked: false };
     }
     return emailContent;
-  }, [cidBlobUrls, emailContent, shouldBlockExternal, pluginRenderedHtml, pluginRenderedText, tnefHtml, tnefText, embeddedEmailHtml, embeddedEmailText, t]);
+  }, [cidBlobUrls, emailContent, shouldBlockExternal, remoteProxyBase, pluginRenderedHtml, pluginRenderedText, tnefHtml, tnefText, embeddedEmailHtml, embeddedEmailText, t]);
   // The sanitizer held back external content of the body shown (the banner).
   const hasBlockedContent = decodedEmailContent.blockedContent === true;
 
@@ -3672,10 +3737,10 @@ export function EmailViewer({
   // Text size, minimum size and the other reading settings for the body. A
   // ref for the iframe setup, which runs from observers wired once per
   // document; the srcDoc changes with frameKey, so a new setting rebuilds it.
-  const reading = useMailReading();
+  const reading = useMailReading({ wide: !isMobile });
   const readingRef = useRef(reading);
   readingRef.current = reading;
-  fitBodyToWidthRef.current = mailFitOptions(isMobile, reading.fitWidth);
+  fitBodyToWidthRef.current = { ...mailFitOptions(isMobile, reading.fitWidth), readingMeasure: reading.comfortableWidth };
   const [emailViewDarkOverride, setEmailViewDarkOverride] = useQuietState<boolean | null>(null);
   const isDark = emailViewDarkOverride !== null
     ? emailViewDarkOverride
@@ -3685,6 +3750,9 @@ export function EmailViewer({
   // inline colours written by our pass would only fight it. With the mail
   // shown in the app's own colours there is nothing left to recolour either.
   const recolorDark = isDark && !reading.forcedColors && !reading.overrideStyles;
+  // With lines of about 80 characters the message reads as a card on the
+  // pane, as wide as that column. Not on a phone: the column fills it anyway.
+  const readingCard = reading.card;
   const appFontSources = reading.fontSources.join(' ');
 
   // The body's language (Content-Language or the HTML's own lang), so a
@@ -3734,10 +3802,10 @@ export function EmailViewer({
     // Defense-in-depth CSP inside srcDoc (see emailIframeCsp). When the user
     // loads/trusts the sender the srcDoc is rebuilt (see emailContent) with
     // the permissive variant so real images, web fonts and media load.
-    const iframeCsp = emailIframeCsp(effectiveEmailContent.externalBlocked, appFontSources ? appFontSources.split(' ') : []);
+    const iframeCsp = emailIframeCsp(effectiveEmailContent.externalBlocked, appFontSources ? appFontSources.split(' ') : [], remoteProxyBase);
 
     return `<!DOCTYPE html>
-<html${bodyLanguage ? ` lang="${bodyLanguage}"` : ''} data-reading="${reading.frameKey}" class="${recolorDark ? DARK_PENDING_CLASS : ''}" style="color-scheme: ${colorScheme};"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html${bodyLanguage ? ` lang="${bodyLanguage}"` : ''} data-reading="${reading.frameKey}" class="${recolorDark ? DARK_PENDING_CLASS : ''}"${recolorDark ? ` data-surface="${encodeURIComponent(activeThemeId ?? '')}"` : ''} style="color-scheme: ${colorScheme};"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${iframeCsp}">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="x-dns-prefetch-control" content="off">
@@ -3766,7 +3834,7 @@ export function EmailViewer({
      verification email rendered as a logo-only 150px strip). Neutralise the
      full-height trick on any element so the body grows to its content. */
   [style*="height:100%"], [style*="height: 100%"] { height: auto !important; }
-  body { margin: 0; padding: ${bodyPadding}; overflow-x: auto; overflow-y: hidden; height: auto !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 0.875rem; line-height: 1.6; color: #1a1a1a; background: #ffffff; word-wrap: break-word; overflow-wrap: break-word; }
+  body { margin: 0; padding: ${bodyPadding}; overflow-x: auto; overflow-y: hidden; height: auto !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 0.875rem; line-height: 1.6; color: #1a1a1a; background: ${recolorDark ? 'transparent' : '#ffffff'}; word-wrap: break-word; overflow-wrap: break-word; }
   @media (max-width: 640px) { body { padding-left: ${mobileBodyPaddingX}; padding-right: ${mobileBodyPaddingX}; } }
   /* Only force the cap on images that set no width of their own: an
      !important 100% also overrides a sender's inline max-width, and an
@@ -3790,8 +3858,8 @@ export function EmailViewer({
   pre { white-space: pre-wrap; word-wrap: break-word; }
   ${wordHtmlCSS}
   ${darkModeCSS}
-</style>${devices.noPrint ? '<style>@media print{html,body{display:none!important}}</style>' : ''}${devices.noDownloads ? `<style>${NO_SAVE_MEDIA_CSS}</style>` : ''}</head><body dir="auto">${resolveColorSchemeMedia(effectiveEmailContent.html, recolorDark)}<style>html,body{height:auto!important;min-height:0!important;max-height:none!important}body{overflow-y:hidden!important}</style>${reading.frameCss ? `<style>${reading.frameCss}</style>` : ''}</body></html>`;
-  }, [effectiveEmailContent.html, effectiveEmailContent.isHtml, effectiveEmailContent.hasStyleTag, effectiveEmailContent.externalBlocked, recolorDark, emailHasNativeDarkMode, messageSpacing, bodyLanguage, reading.frameKey, reading.frameCss, appFontSources, devices.noPrint, devices.noDownloads]);
+</style><style>${HELD_LINK_CSS}</style>${devices.noPrint ? '<style>@media print{html,body{display:none!important}}</style>' : ''}${devices.noDownloads ? `<style>${NO_SAVE_MEDIA_CSS}</style>` : ''}</head><body dir="auto">${holdFrameLinks(resolveColorSchemeMedia(effectiveEmailContent.html, recolorDark))}<style>html,body{height:auto!important;min-height:0!important;max-height:none!important}body{overflow-y:hidden!important}</style>${reading.frameCss ? `<style>${reading.frameCss}</style>` : ''}</body></html>`;
+  }, [effectiveEmailContent.html, effectiveEmailContent.isHtml, effectiveEmailContent.hasStyleTag, effectiveEmailContent.externalBlocked, recolorDark, activeThemeId, emailHasNativeDarkMode, messageSpacing, bodyLanguage, reading.frameKey, reading.frameCss, appFontSources, remoteProxyBase, devices.noPrint, devices.noDownloads]);
 
   // Unblocking external content is handled by rebuilding the iframe srcDoc:
   // toggling allowExternalContent (both "Load images" and "Trust sender" set
@@ -3843,7 +3911,27 @@ export function EmailViewer({
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [replyComposerOpen, email?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per reply opened
 
-  const showReplyDraft = !!email && !!replyDraft && !mvReplyRow && !replyComposerOpen && !isDraft && !isScheduled;
+  // Mountain View on a computer shows it above Reply, until it opens in place (#1937).
+  const showReplyDraft = !!email && !!replyDraft && !mvMobileViewer && !replyComposerOpen && !(mvViewer && mvInlineComposer) && !isDraft && !isScheduled;
+  const replyDraftCard = replyDraft && (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
+      <span className="inline-flex items-center gap-1.5 text-sm font-medium text-destructive shrink-0">
+        <File className="w-4 h-4" />
+        {tList('draft')}
+      </span>
+      <span dir="auto" className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{replyDraft.preview}</span>
+      <span className="flex shrink-0 gap-2">
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={replyDraft.onEdit} data-testid="reply-draft-edit">
+          <Pencil className="w-4 h-4" />
+          {t('edit_draft')}
+        </Button>
+        <Button variant="ghost" size="sm" className="gap-1.5" onClick={replyDraft.onDiscard} data-testid="reply-draft-discard">
+          <Trash2 className="w-4 h-4" />
+          {tComposer('discard')}
+        </Button>
+      </span>
+    </div>
+  );
   const showQuickReply = !!email && quickReplyEnabled && !mvReplyRow && !replyComposerOpen && !showReplyDraft && !isDraft && !isScheduled && !isBodyLoading && !isInJunkFolder
     && (!effectiveEmailContent.isHtml || iframeReady);
   // The plain-text body, where reader-above-quote mounts between text and quote.
@@ -3945,13 +4033,19 @@ export function EmailViewer({
       if (initializedDocRef.current === doc) return;
       initializedDocRef.current = doc;
       {
-        // Collapse the quoted original of a reply behind a "•••" toggle
-        // (#480). Before the height wiring, so the initial measurement
-        // already reflects the collapsed body.
+        // The links come alive first, before anything below looks at them:
+        // their hrefs are held until the link gate is in place, and where
+        // the browser won't run the click listener below (WebKit), web
+        // links go through the open-link page instead (lib/email-frame-links.ts).
+        releaseFrameLinks(doc, gateMessageLink(email?.id));
+
+        // Set up the quoted-text toggle before the first height measurement.
+        // Force a new measurement on clicks: folding can leave scrollHeight
+        // pinned to the old viewport, which the size cache would skip.
         setupQuoteCollapse(doc, {
           show: t('show_quoted_text'),
           hide: t('hide_quoted_text'),
-        });
+        }, () => applyHeight(true));
 
         // Text size and minimum size (Settings > Accessibility), before the
         // height wiring so the first measurement is already at the new size.
@@ -3973,7 +4067,11 @@ export function EmailViewer({
         // toggle is converted too. Reads the mail's computed colours and
         // un-hides the body when done.
         if (recolorDark) {
-          applyEmailDarkMode(doc, { remoteContentAllowed: !effectiveEmailContent.externalBlocked });
+          applyEmailDarkMode(doc, {
+            remoteContentAllowed: !effectiveEmailContent.externalBlocked,
+            canvas: readSurfaceColor(iframe, EMAIL_DARK_CANVAS),
+            ownDarkStyles: emailHasNativeDarkMode,
+          });
         }
 
         // Auto-resize iframe to fit content
@@ -4001,7 +4099,10 @@ export function EmailViewer({
           if (iframe.contentDocument !== doc) return; // navigated away; stale
           sizeFrame(force);
         };
-        const resizeObserver = new ResizeObserver(() => applyHeight());
+        // Forced: when the body shrinks (a folded quote), the scroll height
+        // stays pinned to the old viewport and the size cache would skip the
+        // re-measure. The quote toggle's own callback does not run in Safari.
+        const resizeObserver = new ResizeObserver(() => applyHeight(true));
         resizeObserver.observe(doc.body);
         // Re-fit when the iframe itself changes width. Height-only changes are
         // our own applyHeight writing back, so they're ignored - re-entering on
@@ -4112,9 +4213,12 @@ export function EmailViewer({
           };
           // A plugin returns false to stop the link or { href } to send it
           // somewhere else (a web address only).
+          const plain = isPlainLinkClick(ev);
           const target = await resolveExternalLink(ctx);
-          if (!target) return;
-          window.open(target, '_blank', 'noopener,noreferrer');
+          // A link to an admin inline app (a chat's permalink) opens that app
+          // in its pane, as its rail button does, at that address; with a
+          // modifier key, a new tab as before.
+          if (target) openCheckedLink(target, plain);
         };
         doc.addEventListener('click', onLinkClick, true);
         doc.addEventListener('auxclick', onLinkClick, true);
@@ -4137,7 +4241,7 @@ export function EmailViewer({
     } catch {
       // Cross-origin restrictions - iframe will still display content
     }
-  }, [recolorDark, effectiveEmailContent.externalBlocked, email?.id, t, openCidPartLink, onBodySelection, selectionMenu.openRef, setBodyMention]);
+  }, [recolorDark, emailHasNativeDarkMode, effectiveEmailContent.externalBlocked, email?.id, t, openCidPartLink, onBodySelection, selectionMenu.openRef, setBodyMention]);
 
   // Wire up the iframe as soon as its sandboxed document has parsed, rather than
   // waiting for the iframe 'load' event. 'load' also waits on every subresource,
@@ -4195,6 +4299,7 @@ export function EmailViewer({
     if (!fields) return;
     printMessageInWindow(fields, {
       externalBlocked: effectiveEmailContent.externalBlocked,
+      remoteProxyBase,
       watermark,
       openedWindow,
       labels: printLabels(t),
@@ -4471,7 +4576,10 @@ export function EmailViewer({
   );
   // `top` is the row above the message row; by default the one holding only
   // the panel button (none without a panel or on a phone).
+  // In the same provider as the loaded reader below, so React keeps the row
+  // (and the side panel's frame) from no message to a message and back.
   const shell = (content: React.ReactNode, top: React.ReactNode = toggleOnlyToolbar) => (
+    <TeamNotesProvider email={null} messages={teamMessages}>
     <div
       ref={setViewerRootEl}
       className={cn("flex-1 flex flex-col h-full bg-background overflow-hidden relative", className)}
@@ -4487,6 +4595,7 @@ export function EmailViewer({
         {null}
       </div>
     </div>
+    </TeamNotesProvider>
   );
 
   // Show loading skeleton while email is being fetched: the page skeleton's
@@ -4576,20 +4685,12 @@ export function EmailViewer({
     );
   }
 
-  const sender = email.from?.[0];
-  const senderVerification = getSenderVerification(email.authenticationResults, sender?.email);
-  const senderVerificationLabel = senderVerification?.status === 'failed'
-    ? t('sender_check.failed_label')
-    : t('sender_check.unverified_label');
-  const senderVerificationMessage = !senderVerification
-    ? ''
-    : senderVerification.status === 'failed'
-      ? senderVerification.sentFrom
-        ? t('sender_check.failed_sent_from', { domain: senderVerification.domain, host: senderVerification.sentFrom })
-        : t('sender_check.failed', { domain: senderVerification.domain })
-      : senderVerification.sentFrom
-        ? t('sender_check.unverified_sent_from', { domain: senderVerification.domain, host: senderVerification.sentFrom })
-        : t('sender_check.unverified', { domain: senderVerification.domain });
+  const sender = pluginSender ?? email.from?.[0];
+  // Under a sender a plugin shows, the message's own From is a hover away.
+  const shownSenderTitle = pluginSender && email.from?.[0]?.email
+    ? `${t('from')}: ${email.from[0].email}`
+    : sender?.email || undefined;
+  const { verification: senderVerification, label: senderVerificationLabel, message: senderVerificationMessage } = senderCheckText(email, t);
   const isStarred = email.keywords?.$flagged;
   const isUnread = !email.keywords?.$seen;
   const isImportant = email.keywords?.["$important"];
@@ -4656,8 +4757,10 @@ export function EmailViewer({
     onForward,
     onForwardAsAttachment,
     onEditDraft,
+    onEditAsNew,
     onArchive,
     onDelete,
+    onDeleteConversation,
     onMarkAsRead: (read) => onMarkAsRead?.(email.id, read),
     onToggleStar,
     onTogglePinned,
@@ -4678,6 +4781,10 @@ export function EmailViewer({
     omit: savedFile ? new Set([...readerMenuOmit, ...SAVED_FILE_OMIT]) : readerMenuOmit,
     ...(savedFile ? { rules: false } : {}),
     views: readerViews,
+    // Team mailboxes: Note opens the field at the end of the conversation.
+    ...(teamOfEmail
+      ? { extras: [...(teamNoteAllowed ? [{ kind: 'item' as const, key: 'extra:team_note' as const, icon: StickyNote, label: tTeam('note'), run: () => requestNoteField(email.id) }] : []), ...teamActions] }
+      : {}),
   };
 
   // Shared toolbar items used by both 'top' and 'below-subject' positions
@@ -4726,6 +4833,7 @@ export function EmailViewer({
           <>
             <Button
               variant="default"
+              data-filled=""
               size="sm"
               onClick={() => void rescheduleScheduled(new Date(Date.now() + 1000).toISOString())}
               className="sm:flex sm:flex-row sm:h-8 sm:gap-1.5 sm:py-0"
@@ -4761,6 +4869,7 @@ export function EmailViewer({
         {!isScheduled && isDraft && onEditDraft && (
           <Button
             variant="default"
+            data-filled=""
             size="sm"
             onClick={() => onEditDraft()}
             data-testid="edit-draft"
@@ -4808,6 +4917,21 @@ export function EmailViewer({
           <Forward className="w-4 h-4" />
           {showToolbarLabels && <span data-toolbar-label="primary" className="hidden @[30rem]/reader-toolbar:inline text-sm whitespace-nowrap">{t('forward')}</span>}
         </Button>
+        {teamNoteAllowed && email && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => requestNoteField(email.id)}
+            data-overflow-item
+            data-overflow-priority="13"
+            className="hidden sm:flex sm:flex-row sm:h-8 sm:gap-1.5 sm:py-0"
+            title={tTeam('note')}
+            data-team-note-toolbar=""
+          >
+            <StickyNote className="w-4 h-4" />
+            {showToolbarLabels && <span data-toolbar-label="primary" className="hidden @[30rem]/reader-toolbar:inline text-sm whitespace-nowrap">{tTeam('note')}</span>}
+          </Button>
+        )}
         </>)}
         <PluginSlot name="toolbar-actions" />
         {/* Phones get these in the More panel. */}
@@ -5201,6 +5325,7 @@ export function EmailViewer({
   );
 
   return (
+    <TeamNotesProvider email={email} messages={teamMessages}>
     <div
       ref={setViewerRootEl}
       data-tour="email-viewer"
@@ -5337,7 +5462,10 @@ export function EmailViewer({
                     blocks below are h3 and h4, so no level is skipped. */}
                 <h2 dir="auto" className={cn(
                   // The header stays while the message scrolls: a very long subject scrolls by itself.
-                  "text-foreground break-words min-w-0 max-h-[35dvh] overflow-y-auto",
+                  // The padding, taken back by the margin, holds the font's ascent and descent where
+                  // they reach past the line height (Segoe UI at Mountain View's 22/28), which
+                  // otherwise put a scroll bar beside every one-line subject (#1704).
+                  "text-foreground break-words min-w-0 max-h-[35dvh] overflow-y-auto py-1 -my-1",
                   mvViewer ? "text-[1.375rem] leading-7 font-normal" : "text-lg lg:text-xl font-bold tracking-tight"
                 )}>
                   {email.subject || t('no_subject')}
@@ -5376,6 +5504,8 @@ export function EmailViewer({
                   <VerificationCodeChip code={verificationCode} className="py-1 text-sm" />
                 </div>
               )}
+              {/* Team mailboxes: who has the message, Assign and Done. */}
+              {!isDraft && !isScheduled && <TeamAssigneeLine email={email} className="mt-1.5" />}
               {sortedTagIds.length > 0 && (
                 <div ref={headerTagsRef} className="mt-1.5 flex flex-wrap items-center gap-1">
                   {sortedTagIds.map((tagId) => (
@@ -5434,7 +5564,7 @@ export function EmailViewer({
                 in the details. */}
             <div className={cn("hidden flex-shrink-0 text-end", !mvViewer && !inConversation && "sm:block")}>
               <span className="text-xs lg:text-sm text-muted-foreground whitespace-nowrap">
-                {formatDateTime(emailDisplayDate(email), timeFormat, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}
+                {formatDateTime(emailListDate(email), timeFormat, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}
               </span>
             </div>
           </div>
@@ -5455,13 +5585,27 @@ export function EmailViewer({
       {/* Email Content Area. Mountain View reads the conversation on one plain
           sheet, so the reply buttons under the message sit on the page colour
           rather than on a tinted strip. */}
-      <div data-reader-scroll="" className={cn("flex-1 overflow-auto overscroll-contain", mvViewer || mvMobileViewer ? "bg-background" : "bg-muted/30", isMobile && !mvMobileViewer && "pb-[calc(3.25rem+env(safe-area-inset-bottom)/2)] sm:pb-0")}>
-      <div className="min-h-full flex flex-col">
+      <div data-reader-scroll="" className={cn("flex-1 overflow-auto overscroll-contain", mvViewer || mvMobileViewer ? "bg-background" : "bg-muted/30", isMobile && !mvMobileViewer && "pb-[calc(3.25rem+env(safe-area-inset-bottom)/2)] sm:pb-0", readingCard && "px-4")}>
+      {/* The card takes its surface, border, corners and shadow from the
+          theme. Inside it the page colour is the card colour, so the
+          message's sections and the element hosting the mail body are
+          painted in the card colour too: the colour a dark mail's canvas
+          has to match. */}
+      <div
+        className={cn("min-h-full flex flex-col", readingCard && "min-h-0 max-w-(--reading-card-width) mx-auto my-4 overflow-clip rounded-xl border border-border bg-card shadow-sm [--color-background:var(--color-card)]")}
+        // Mountain View indents the bodies under the sender's name (60px for
+        // the open message, 80px for the others); the card makes room for it
+        // so their lines still hold about 80 characters.
+        style={readingCard ? { '--reading-card-width': mvViewer && reading.comfortableWidth ? `calc(${reading.cardWidth} + 4rem)` : reading.cardWidth } as CSSProperties : undefined}
+        data-reading-card={readingCard ? "" : undefined}
+      >
 
       {/* Above the messages of the open conversation. */}
       {mvOpenIndex >= 0 && (
         <PluginSlot name="thread-summary" className="w-full" extraProps={threadSummaryProps} />
       )}
+      {/* Team mailboxes: "3 notes · Mabel: …", once above the conversation or the message. */}
+      <NotesSummaryLine />
 
       {/* Mountain View: the conversation's earlier messages, folded. */}
       {mvBefore.length > 0 && (
@@ -5494,7 +5638,7 @@ export function EmailViewer({
         onClick={mvOpenIndex >= 0 ? (e) => {
           // In a conversation, a click on the sender line folds the open
           // message, as Gmail does; its buttons and links keep their own job.
-          if (isInteractiveClick(e.target, e.currentTarget)) return;
+          if (ignoreConversationHeaderClick(e.target, e.currentTarget)) return;
           if (window.getSelection()?.toString()) return;
           setMvOpenFolded(true);
         } : undefined}
@@ -5503,7 +5647,7 @@ export function EmailViewer({
             <button
               onClick={() => sender?.email && handleViewContactSidebar(null, sender.email)}
               className="cursor-pointer group flex-shrink-0"
-              title={sender?.email || undefined}
+              title={shownSenderTitle}
             >
               <Avatar
                 name={sender?.name}
@@ -5556,6 +5700,7 @@ export function EmailViewer({
                     )}
                     <ExternalSenderChip from={email.from} accountId={email.sourceClientAccountId} />
                     <ReceivedLabelChip email={email} />
+                    <ImportanceChip email={email} />
                     <EmailIdentityBadge email={email} identities={identities} />
                     {shouldShowUnsubBanner && listHeaders?.listUnsubscribe && (
                       <UnsubscribeBanner
@@ -5573,7 +5718,7 @@ export function EmailViewer({
                     {(mvViewer || inConversation) && (
                       <span className="ms-auto ps-2 flex items-center gap-1 -my-2 -me-2" data-mv-sender-actions="">
                         <span className="me-1" data-mv-sender-date="">
-                          <ConversationDate date={emailDisplayDate(email)} timeFormat={timeFormat} variant={mvViewer ? 'mv' : 'short'} className="" />
+                          <ConversationDate date={emailListDate(email)} timeFormat={timeFormat} variant={mvViewer ? 'mv' : 'short'} className="" />
                         </span>
                         {mvViewer && !savedFile && (<button
                           type="button"
@@ -5620,7 +5765,11 @@ export function EmailViewer({
                         )}
                         {/* This message's own ⋮, as each message of the conversation has. */}
                         {mvBefore.length + mvAfter.length > 0 && (
-                          <ConversationMessageMenu onPrint={devices.noPrint ? undefined : () => handlePrint()} />
+                          <ConversationMessageMenu
+                            email={email}
+                            blobSource={blobSource}
+                            onPrint={devices.noPrint ? undefined : () => handlePrint()}
+                          />
                         )}
                       </span>
                     )}
@@ -5633,63 +5782,13 @@ export function EmailViewer({
               </div>
 
               {/* Row 2: Recipients + Show details */}
-              <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground flex-wrap">
-                {email.to && email.to.length > 0 && (
-                  <>
-                    <span>{t('recipient_to_prefix')}</span>
-                    {renderClickableRecipients(email.to, currentUserEmail, t, handleViewContactSidebar)}
-                    {email.to.length > 2 && (
-                      <button
-                        onClick={() => setShowFullHeaders(!showFullHeaders)}
-                        className="text-primary hover:underline text-sm"
-                      >
-                        {t('more_count', { count: email.to.length - 2 })}
-                      </button>
-                    )}
-                  </>
-                )}
-                {email.cc && email.cc.length > 0 && (
-                  <>
-                    <span className="text-muted-foreground">|</span>
-                    <span>{t('cc')}:</span>
-                    {renderClickableRecipients(email.cc, currentUserEmail, t, handleViewContactSidebar)}
-                    {email.cc.length > 2 && (
-                      <button
-                        onClick={() => setShowFullHeaders(!showFullHeaders)}
-                        className="text-primary hover:underline text-sm"
-                      >
-                        {t('more_count', { count: email.cc.length - 2 })}
-                      </button>
-                    )}
-                  </>
-                )}
-                {email.bcc && email.bcc.length > 0 && (
-                  <>
-                    <span className="text-muted-foreground">|</span>
-                    <span>{t('bcc')}:</span>
-                    {renderClickableRecipients(email.bcc, currentUserEmail, t, handleViewContactSidebar)}
-                    {email.bcc.length > 2 && (
-                      <span className="text-muted-foreground">+{email.bcc.length - 2}</span>
-                    )}
-                  </>
-                )}
-                <button
-                  onClick={() => setShowFullHeaders(!showFullHeaders)}
-                  className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors ms-1 whitespace-nowrap"
-                >
-                  {showFullHeaders ? (
-                    <>
-                      <ChevronUp className="w-3 h-3" />
-                      {t('hide_details')}
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="w-3 h-3" />
-                      {t('show_details')}
-                    </>
-                  )}
-                </button>
-              </div>
+              <MessageRecipientsLine
+                email={email}
+                currentUserEmail={currentUserEmail}
+                onViewContact={handleViewContactSidebar}
+                expanded={showFullHeaders}
+                onToggle={() => setShowFullHeaders(!showFullHeaders)}
+              />
 
 
               </div>
@@ -5704,7 +5803,7 @@ export function EmailViewer({
           data-mv-open-header-mobile={mvOpenIndex >= 0 ? "" : undefined}
           data-plugin-list-avoid=""
           onClick={mvOpenIndex >= 0 ? (e) => {
-            if (isInteractiveClick(e.target, e.currentTarget)) return;
+            if (ignoreConversationHeaderClick(e.target, e.currentTarget)) return;
             if (window.getSelection()?.toString()) return;
             setMvOpenFolded(true);
           } : undefined}
@@ -5713,7 +5812,7 @@ export function EmailViewer({
             <button
               onClick={() => sender?.email && handleViewContactSidebar(null, sender.email)}
               className="cursor-pointer group flex-shrink-0"
-              title={sender?.email || undefined}
+              title={shownSenderTitle}
             >
               <Avatar
                 name={sender?.name}
@@ -5740,6 +5839,7 @@ export function EmailViewer({
                 <BrandVerifiedBadge domain={brandDomain} />
                 <ExternalSenderChip from={email.from} accountId={email.sourceClientAccountId} />
                 <ReceivedLabelChip email={email} />
+                <ImportanceChip email={email} />
                 <EmailIdentityBadge email={email} identities={identities} />
                 {shouldShowUnsubBanner && listHeaders?.listUnsubscribe && (
                   <UnsubscribeBanner
@@ -5760,60 +5860,21 @@ export function EmailViewer({
                 <div className="text-xs text-muted-foreground mt-0.5 truncate">{sender.email}</div>
               )}
               {/* Row 2: Recipients */}
-              <div className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground flex-wrap">
-                {email.to && email.to.length > 0 && (
-                  <>
-                    <span>→ {t('recipient_to_prefix')}</span>
-                    {renderClickableRecipients(email.to, currentUserEmail, t, handleViewContactSidebar)}
-                    {email.to.length > 2 && (
-                      <button
-                        onClick={() => setShowFullHeaders(!showFullHeaders)}
-                        className="text-primary hover:underline text-sm"
-                      >
-                        {t('more_count', { count: email.to.length - 2 })}
-                      </button>
-                    )}
-                  </>
-                )}
-                {email.cc && email.cc.length > 0 && (
-                  <>
-                    <span className="text-muted-foreground">|</span>
-                    <span>{t('cc')}:</span>
-                    {renderClickableRecipients(email.cc, currentUserEmail, t, handleViewContactSidebar)}
-                    {email.cc.length > 2 && (
-                      <button
-                        onClick={() => setShowFullHeaders(!showFullHeaders)}
-                        className="text-primary hover:underline text-sm"
-                      >
-                        {t('more_count', { count: email.cc.length - 2 })}
-                      </button>
-                    )}
-                  </>
-                )}
-                <button
-                  onClick={() => setShowFullHeaders(!showFullHeaders)}
-                  className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-0.5 transition-colors ms-1 whitespace-nowrap"
-                >
-                  {showFullHeaders ? (
-                    <>
-                      <ChevronUp className="w-3 h-3" />
-                      {t('hide_details')}
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="w-3 h-3" />
-                      {t('show_details')}
-                    </>
-                  )}
-                </button>
-              </div>
+              <MessageRecipientsLine
+                email={email}
+                currentUserEmail={currentUserEmail}
+                onViewContact={handleViewContactSidebar}
+                expanded={showFullHeaders}
+                onToggle={() => setShowFullHeaders(!showFullHeaders)}
+                phone
+              />
             </div>
             {/* Date/time on the right (mobile); the size is in the details */}
             <div className="sm:hidden flex-shrink-0 text-end ms-2">
               <span className="text-xs text-muted-foreground whitespace-nowrap">
                 {mvMobileViewer
-                  ? formatDate(emailDisplayDate(email))
-                  : formatDateTime(emailDisplayDate(email), timeFormat, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}
+                  ? formatDate(emailListDate(email))
+                  : formatDateTime(emailListDate(email), timeFormat, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}
               </span>
             </div>
             {/* Mountain View phone: reply from the top of the message, not
@@ -5848,387 +5909,19 @@ export function EmailViewer({
         <PluginSlot name="reader-below-subject" className="w-full bg-background" extraProps={pluginEmailProps} />
 
         {/* Expandable Details (shared across mobile/tablet/desktop) */}
-        {showFullHeaders && (() => {
-          const translateAuthResult = (result?: string) => {
-            const r = (result || '').toLowerCase();
-            switch (r) {
-              case 'pass': return t('authentication.result.pass');
-              case 'fail': return t('authentication.result.fail');
-              case 'softfail': return t('authentication.result.softfail');
-              case 'neutral': return t('authentication.result.neutral');
-              case 'permerror': return t('authentication.result.permerror');
-              case 'temperror': return t('authentication.result.temperror');
-              case 'none': return t('authentication.result.none');
-              default: return result || '';
-            }
-          };
-          const replyToDifferent = !!email.replyTo?.length &&
-            (!email.from || email.replyTo[0].email !== email.from[0]?.email);
-          // Received before it was sent means a wrong clock somewhere, not a
-          // delivery time (mail-29).
-          const deliveryDeltaMs = email.sentAt && email.receivedAt
-            ? new Date(email.receivedAt).getTime() - new Date(email.sentAt).getTime()
-            : 0;
-          const formatDelta = (diff: number) => {
-            const minutes = Math.floor(diff / 60000);
-            const hours = Math.floor(minutes / 60);
-            const days = Math.floor(hours / 24);
-            const dayUnit = days > 1 ? t('time.days') : t('time.day');
-            const hourUnit = (hours % 24) > 1 ? t('time.hours') : t('time.hour');
-            const minuteUnit = (minutes % 60) > 1 ? t('time.minutes') : t('time.minute');
-            const minuteUnitSingle = minutes > 1 ? t('time.minutes') : t('time.minute');
-            if (days > 0) return `${days} ${dayUnit} ${hours % 24} ${hourUnit}`;
-            if (hours > 0) return `${hours} ${hourUnit} ${minutes % 60} ${minuteUnit}`;
-            return `${minutes} ${minuteUnitSingle}`;
-          };
-          const fullDate = (iso?: string) => iso
-            ? formatDateTime(iso, timeFormat, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', second: '2-digit', timeZoneName: 'short' })
-            : '-';
-          // A long date wraps over three lines in the narrow column: the short one
-          // shows, the full one is on hover.
-          const shownDate = (iso?: string) => iso
-            ? <time dateTime={iso} title={fullDate(iso)}>{formatDateTime(iso, timeFormat, { year: 'numeric', month: 'short', day: 'numeric' })}</time>
-            : '-';
-          const auth = email.authenticationResults;
-          const totalAttachmentSize = effectiveAttachments.reduce((s, a) => s + (a.size || 0), 0);
-          const topMimeType = email.bodyStructure?.type;
-          const SectionHeader = ({ children }: { children: React.ReactNode }) => (
-            <div className="text-[0.6875rem] font-semibold text-muted-foreground mb-1.5">
-              {children}
-            </div>
-          );
-          const Row = ({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) => (
-            <>
-              <dt className="text-muted-foreground text-xs @sm:pt-1">{label}</dt>
-              <dd className={cn(
-                "text-sm text-foreground min-w-0 break-words",
-                mono && "font-mono text-xs",
-              )}>{children}</dd>
-            </>
-          );
-          const AuthChip = ({ name, result, extra, tooltip }: { name: string; result?: string; extra?: React.ReactNode; tooltip?: string }) => {
-            if (!result) return null;
-            const status = getSecurityStatus(result);
-            const Icon = status.icon === 'check' ? Check
-              : status.icon === 'x' ? X
-              : status.icon === 'alert' ? AlertTriangle
-              : Minus;
-            return (
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs max-w-full min-w-0",
-                  tooltip && "cursor-help",
-                  status.icon === 'check' && "bg-green-500/[0.07] border-green-500/30",
-                  status.icon === 'x' && "bg-red-500/[0.07] border-red-500/30",
-                  status.icon === 'alert' && "bg-amber-500/[0.07] border-amber-500/30",
-                  status.icon === 'minus' && "bg-muted/40 border-border",
-                )}
-                title={tooltip}
-              >
-                <Icon className={cn("w-3.5 h-3.5 flex-shrink-0", status.color)} />
-                <span className="font-medium text-foreground whitespace-nowrap">{name}</span>
-                <span className={cn("text-[0.6875rem] whitespace-nowrap", status.color)}>
-                  {translateAuthResult(result)}
-                </span>
-                {extra && (
-                  <>
-                    <span className="text-muted-foreground">·</span>
-                    <span className="text-muted-foreground truncate min-w-0" title={typeof extra === 'string' ? extra : undefined}>{extra}</span>
-                  </>
-                )}
-              </span>
-            );
-          };
-
-          const hasIdentifiers = !!(email.messageId || email.inReplyTo?.length || email.references?.length || email.threadId);
-          const hasListInfo = !!(listHeaders?.listId || listHeaders?.listUnsubscribe || listHeaders?.listHelp || listHeaders?.listPost);
-          const hasAuthSection = !!(auth?.spf || auth?.dkim || auth?.dmarc || auth?.iprev || email.spamScore !== undefined || email.spamLLM);
-
-          // Lets a plugin add rows under an existing category. The plugin's
-          // own `shouldShow({ email, category })` decides which category it
-          // appears under (or `category === null` for the new bottom section).
-          // A component defined here would be a new type on every render and
-          // remount the plugin's iframe each time, so it lives outside.
-          const categorySlot = (category: string) => (
-            <DetailsCategorySlot email={pluginEmailView} category={category} />
-          );
-
-          return (
-            <div className="@container bg-background border-b border-border px-4 lg:px-6" style={{ paddingBlock: 'var(--density-header-py)' }}>
-              <div className="grid grid-cols-1 @3xl:grid-cols-2 gap-x-10 gap-y-5">
-                <section className="min-w-0">
-                  <SectionHeader>{t('details.recipients_routing')}</SectionHeader>
-                  <dl data-plugin-list-avoid="" className="grid grid-cols-1 @sm:grid-cols-[minmax(4.5rem,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-                    <Row label={t('from')}>
-                      {/* The name and the address are lines of their own, so
-                          the check mark and chips follow the name, not the
-                          longer address under it. */}
-                      <div className="flex flex-wrap items-center gap-1" data-details-from-name="">
-                        <RecipientPopover
-                          name={sender?.name}
-                          email={sender?.email || ''}
-                          onViewContact={handleViewContactSidebar}
-                          className="text-sm text-start"
-                        />
-                        <BrandVerifiedBadge domain={brandDomain} />
-                        <ExternalSenderChip from={email.from} accountId={email.sourceClientAccountId} />
-                        <ReceivedLabelChip email={email} />
-                        {senderVerification && (
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-xs whitespace-nowrap cursor-help",
-                              senderVerification.status === 'failed'
-                                ? "bg-red-500/[0.07] border-red-500/30 text-red-700 dark:text-red-400"
-                                : "bg-amber-500/[0.07] border-amber-500/30 text-amber-700 dark:text-amber-400",
-                            )}
-                            title={senderVerificationMessage}
-                          >
-                            <AlertTriangle className="w-3 h-3 flex-shrink-0" />
-                            {senderVerificationLabel}
-                          </span>
-                        )}
-                      </div>
-                      {sender?.name && sender?.email && (
-                        <RecipientPopover
-                          name={sender.name}
-                          email={sender.email}
-                          label={(
-                            <bdi className="block text-muted-foreground" title={sender.email}>
-                              <BreakableAddress text={sender.email} />
-                            </bdi>
-                          )}
-                          onViewContact={handleViewContactSidebar}
-                          className="block text-sm text-start"
-                        />
-                      )}
-                    </Row>
-                    {replyToDifferent && (
-                      <Row label={t('reply_to_label').replace(':', '')}>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {email.replyTo!.map((r, i) => (
-                            <RecipientPopover key={r.email + i} name={r.name} email={r.email} onViewContact={handleViewContactSidebar} className="text-sm" />
-                          ))}
-                        </div>
-                      </Row>
-                    )}
-                    {email.to && email.to.length > 0 && (
-                      <Row label={t('to')}>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {renderClickableRecipients(email.to, currentUserEmail, t, handleViewContactSidebar, 100)}
-                        </div>
-                      </Row>
-                    )}
-                    {email.cc && email.cc.length > 0 && (
-                      <Row label={t('cc')}>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {renderClickableRecipients(email.cc, currentUserEmail, t, handleViewContactSidebar, 100)}
-                        </div>
-                      </Row>
-                    )}
-                    {email.bcc && email.bcc.length > 0 && (
-                      <Row label={t('bcc')}>
-                        <div className="flex flex-wrap items-center gap-1">
-                          {renderClickableRecipients(email.bcc, currentUserEmail, t, handleViewContactSidebar, 100)}
-                        </div>
-                      </Row>
-                    )}
-                    {email.sentAt && (
-                      <Row label={t('details.sent')}>{shownDate(email.sentAt)}</Row>
-                    )}
-                    <Row label={t('details.received')}>
-                      {shownDate(email.receivedAt)}
-                      {deliveryDeltaMs > 60000 && (
-                        <span className="text-muted-foreground"> · {formatDelta(deliveryDeltaMs)} {t('details.delivery_time').toLowerCase()}</span>
-                      )}
-                    </Row>
-                  </dl>
-                  {categorySlot("recipients_routing")}
-                </section>
-
-                {hasAuthSection && (
-                  <section className="min-w-0">
-                    <SectionHeader>{t('details.authentication_security')}</SectionHeader>
-                    <div className="flex flex-wrap gap-1.5" data-plugin-list-avoid="">
-                      {auth?.spf && (() => {
-                        // When multiple identities (HELO + MAIL FROM) were
-                        // evaluated, list each result in the tooltip for full
-                        // transparency; the chip itself shows the most severe.
-                        const breakdown = auth.spf.all && auth.spf.all.length > 1
-                          ? auth.spf.all
-                              .map((r) => {
-                                const label = r.identity === 'mailfrom' ? 'MAIL FROM' : r.identity === 'helo' ? 'HELO' : 'SPF';
-                                return `${label}: ${translateAuthResult(r.result)}${r.domain ? ` (${r.domain})` : ''}`;
-                              })
-                              .join('\n')
-                          : null;
-                        return (
-                          <AuthChip
-                            name="SPF"
-                            result={auth.spf.result}
-                            extra={auth.spf.domain}
-                            tooltip={breakdown ? `${t('authentication.tooltip_spf')}\n\n${breakdown}` : t('authentication.tooltip_spf')}
-                          />
-                        );
-                      })()}
-                      {auth?.dkim && (
-                        <AuthChip name="DKIM" result={auth.dkim.result} extra={auth.dkim.domain} tooltip={t('authentication.tooltip_dkim')} />
-                      )}
-                      {auth?.dmarc && (
-                        <AuthChip name="DMARC" result={auth.dmarc.result} extra={auth.dmarc.policy ? `${t('authentication.policy').toLowerCase()}: ${auth.dmarc.policy}` : undefined} tooltip={t('authentication.tooltip_dmarc')} />
-                      )}
-                      {auth?.iprev && (
-                        <AuthChip name={t('details.iprev')} result={auth.iprev.result} extra={auth.iprev.ip} />
-                      )}
-                      {email.spamScore !== undefined && (
-                        <span className={cn(
-                          "inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs max-w-full min-w-0",
-                          email.spamScore > 5 ? "bg-red-500/[0.07] border-red-500/30" :
-                          email.spamScore > 2 ? "bg-amber-500/[0.07] border-amber-500/30" :
-                          "bg-green-500/[0.07] border-green-500/30",
-                        )}>
-                          <Shield className={cn(
-                            "w-3.5 h-3.5",
-                            email.spamScore > 5 ? "text-red-700 dark:text-red-400" :
-                            email.spamScore > 2 ? "text-amber-700 dark:text-amber-400" :
-                            "text-green-700 dark:text-green-400",
-                          )} />
-                          <span className="font-medium text-foreground">{t('authentication.spam_score')}</span>
-                          <span className={cn(
-                            "text-[0.6875rem]",
-                            email.spamScore > 5 ? "text-red-700 dark:text-red-400" :
-                            email.spamScore > 2 ? "text-amber-700 dark:text-amber-400" :
-                            "text-green-700 dark:text-green-400",
-                          )}>
-                            {email.spamScore.toFixed(1)}
-                          </span>
-                          {email.spamStatus && (
-                            <>
-                              <span className="text-muted-foreground">·</span>
-                              <span className="text-muted-foreground truncate min-w-0" title={email.spamStatus}>{email.spamStatus}</span>
-                            </>
-                          )}
-                        </span>
-                      )}
-                    </div>
-                    {email.spamLLM && (
-                      <div className="mt-2 flex items-start gap-2 text-sm" data-plugin-list-avoid="">
-                        {email.spamLLM.verdict === 'LEGITIMATE' ? <Brain className="w-4 h-4 mt-0.5 flex-shrink-0 text-green-700 dark:text-green-400" /> :
-                         email.spamLLM.verdict === 'SPAM' ? <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0 text-red-700 dark:text-red-400" /> :
-                         <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-amber-700 dark:text-amber-400" />}
-                        <div className="min-w-0">
-                          <span className={cn(
-                            "font-medium",
-                            email.spamLLM.verdict === 'LEGITIMATE' ? "text-green-700 dark:text-green-400" :
-                            email.spamLLM.verdict === 'SPAM' ? "text-red-700 dark:text-red-400" :
-                            "text-amber-700 dark:text-amber-400",
-                          )}>
-                            {email.spamLLM.verdict}
-                          </span>
-                          <span className="text-muted-foreground"> · {email.spamLLM.explanation}</span>
-                        </div>
-                      </div>
-                    )}
-                    {categorySlot("authentication_security")}
-                  </section>
-                )}
-
-                {hasIdentifiers && (
-                  <section className="min-w-0">
-                    <SectionHeader>{t('details.identifiers_threading')}</SectionHeader>
-                    <dl className="grid grid-cols-1 @sm:grid-cols-[minmax(4.5rem,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-                      {email.messageId && (
-                        <Row label={t('headers.message_id')} mono><BreakableAddress text={email.messageId} /></Row>
-                      )}
-                      {email.inReplyTo && email.inReplyTo.length > 0 && (
-                        <Row label={t('details.in_reply_to')} mono>
-                          <div className="space-y-0.5">
-                            {email.inReplyTo.map((id, i) => <div key={i} className="break-all">{id}</div>)}
-                          </div>
-                        </Row>
-                      )}
-                      {email.references && email.references.length > 0 && (
-                        <Row label={t('details.references')}>
-                          <details className="group">
-                            <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground transition-colors list-none flex items-center gap-1">
-                              <ChevronDown className="w-3 h-3 group-open:rotate-180 transition-transform" />
-                              {t(email.references.length === 1 ? 'previous_messages' : 'previous_messages_plural', { count: email.references.length })}
-                            </summary>
-                            <div className="mt-1 space-y-0.5 font-mono text-xs">
-                              {email.references.map((id, i) => <div key={i} className="break-all">{id}</div>)}
-                            </div>
-                          </details>
-                        </Row>
-                      )}
-                      {email.threadId && (
-                        <Row label={t('details.thread_id')} mono>{email.threadId}</Row>
-                      )}
-                    </dl>
-                    {categorySlot("identifiers_threading")}
-                  </section>
-                )}
-
-                <section className="min-w-0">
-                  <SectionHeader>{t('details.message_properties')}</SectionHeader>
-                  <dl className="grid grid-cols-1 @sm:grid-cols-[minmax(4.5rem,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-                    {email.subject !== undefined && (
-                      <Row label={t('subject')}>{email.subject || <span className="italic text-muted-foreground">{t('details.no_subject')}</span>}</Row>
-                    )}
-                    <Row label={t('details.size')}>
-                      <bdi>{formatFileSize(email.size)}</bdi>
-                      {topMimeType && (
-                        <span className="text-muted-foreground"> · <span className="font-mono text-xs">{topMimeType}</span></span>
-                      )}
-                    </Row>
-                    {effectiveAttachments.length > 0 && (
-                      <Row label={t('attachments')}>
-                        {t('attachments_count', { count: effectiveAttachments.length })} · {formatFileSize(totalAttachmentSize)}
-                      </Row>
-                    )}
-                    {email.accountLabel && (
-                      <Row label={t('details.account')}>{email.accountLabel}</Row>
-                    )}
-                  </dl>
-                  {categorySlot("message_properties")}
-                </section>
-
-                {hasListInfo && (
-                  <section className="@3xl:col-span-2 min-w-0">
-                    <SectionHeader>{t('details.mailing_list')}</SectionHeader>
-                    <dl className="grid grid-cols-1 @sm:grid-cols-[minmax(4.5rem,7rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-                      {listHeaders?.listId && (
-                        <Row label={t('details.list_id')} mono>{listHeaders.listId}</Row>
-                      )}
-                      {listHeaders?.listUnsubscribe?.preferred && (
-                        <Row label={t('details.list_unsubscribe')}>
-                          <span className="break-all">
-                            {listHeaders.listUnsubscribe.preferred === 'http'
-                              ? listHeaders.listUnsubscribe.http
-                              : listHeaders.listUnsubscribe.mailto}
-                          </span>
-                        </Row>
-                      )}
-                      {listHeaders?.listHelp && (
-                        <Row label={t('details.list_help')}><span className="break-all">{listHeaders.listHelp}</span></Row>
-                      )}
-                      {listHeaders?.listPost && (
-                        <Row label={t('details.list_post')}><span className="break-all">{listHeaders.listPost}</span></Row>
-                      )}
-                    </dl>
-                    {categorySlot("mailing_list")}
-                  </section>
-                )}
-
-                {/* Plugin-supplied category. Plugins whose shouldShow accepts
-                    `category === null` render their own titled section here. */}
-                {hasDetailsSlotOffers && (
-                  <section className="@3xl:col-span-2 min-w-0">
-                    <DetailsCategorySlot email={pluginEmailView} category={null} />
-                  </section>
-                )}
-              </div>
-            </div>
-          );
-        })()}
+        {showFullHeaders && (
+          <MessageDetailsPanel
+            email={email}
+            timeFormat={timeFormat}
+            currentUserEmail={currentUserEmail}
+            onViewContact={handleViewContactSidebar}
+            brandDomain={brandDomain}
+            attachments={effectiveAttachments}
+            listHeaders={listHeaders}
+            pluginEmailView={pluginEmailView}
+            hasPluginSection={hasDetailsSlotOffers}
+          />
+        )}
 
         {/* === SECURITY WARNINGS: right under the header, before the
             attachments, so the warning is read before a file is opened: a
@@ -6408,7 +6101,7 @@ export function EmailViewer({
                 {/* Calendar Invitation Banner */}
                 {hasCalendarInvitation && (
                   <div className="py-1">
-                    <CalendarInvitationBanner email={email} />
+                    <CalendarInvitationBanner email={email} onForward={onForward} />
                   </div>
                 )}
 
@@ -6440,9 +6133,12 @@ export function EmailViewer({
             (mvOpenFolded || mvAwaitingConversation) && "hidden",
             // Mountain View indents the body under the sender's name, as Gmail does.
             mvViewer && "lg:ps-[60px]",
-            !isDark && resolvedTheme === 'dark' ? "bg-white email-content-light" : "bg-background"
-          )}
-          style={isDark ? { backgroundColor: '#121212' } : undefined}>
+            !isDark && resolvedTheme === 'dark' ? "bg-white email-content-light" : "bg-background",
+            // Mail in the app's colours paints the card colour itself; painted
+            // twice, a translucent card colour would show darker behind it.
+            readingCard && reading.overrideStyles && effectiveEmailContent.isHtml && "bg-transparent",
+            isDark && resolvedTheme !== 'dark' && "dark"
+          )}>
             <ReadAloudBar state={readAloud.state} onPause={readAloud.pause} onResume={readAloud.resume} onStop={readAloud.stop} />
             <Watermark text={watermark} />
             {readingMaskOn && !isBodyLoading && (
@@ -6503,13 +6199,13 @@ export function EmailViewer({
                 onContextMenu={(e) => selectionMenu.onElementContextMenu(e, email?.id)}
                 // A plain-text body renders in the page, not the iframe: its
                 // links go through the link check here.
-                onClick={(e) => gateLinkClick(e, { emailId: email?.id })}
+                onClick={(e) => gateAppLinkClick(e, { emailId: email?.id })}
                 onAuxClick={(e) => gateLinkClick(e, { emailId: email?.id })}
                 dangerouslySetInnerHTML={plainBodyHtml}
                 style={{
                   ...(plainTextFont === 'mono' && { fontFamily: 'ui-monospace, "SF Mono", Consolas, monospace' }),
                   fontSize: reading.plainFontSize(14),
-                  ...(reading.comfortableWidth && { maxWidth: '80ch', marginInline: 'auto' }),
+                  ...(reading.comfortableWidth && { maxWidth: plainReadingMeasure(plainTextFont === 'mono'), marginInline: 'auto' }),
                   lineHeight: '1.6',
                   wordBreak: 'break-word',
                   whiteSpace: 'pre-wrap',
@@ -6531,6 +6227,9 @@ export function EmailViewer({
           {/* Where the open message ends: a reply docked under it scrolls to here. */}
           <div data-open-message-end="" aria-hidden="true" />
 
+          {/* Team notes written after the open message, before the next one. */}
+          <NotesAfter emailId={email.id} />
+
           {/* Mountain View: the conversation's later messages, folded. */}
           {mvAfter.length > 0 && (
             <div className="mt-4 border-b border-border bg-background" data-mv-conversation-after="">
@@ -6538,10 +6237,21 @@ export function EmailViewer({
             </div>
           )}
 
+          {/* Team mailboxes: the note line at the conversation's newest end,
+              where there is no reply box to sit above. */}
+          {!isDraft && !isScheduled && !showQuickReply && <TeamNoteArea messages={teamMessages} />}
+
           {/* Mountain View: a reply being written in place. */}
           {mvViewer && mvInlineComposer && (
             <div className="px-6 lg:ps-[80px] pt-6 pb-6" data-mv-inline-reply="" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>
               {mvInlineComposer}
+            </div>
+          )}
+
+          {/* Mountain View: the reply already started, above Reply (#1937). */}
+          {showReplyDraft && replyDraft && mvViewer && (
+            <div data-testid="reply-draft" className="px-6 lg:ps-[80px] pt-6">
+              {replyDraftCard}
             </div>
           )}
 
@@ -6567,30 +6277,16 @@ export function EmailViewer({
           )}
 
           {/* The reply already started on this message, as Gmail shows it. */}
-          {showReplyDraft && replyDraft && (
+          {showReplyDraft && replyDraft && !mvViewer && (
             <div ref={quickReplyBoxRef} data-quick-reply-box="" data-toast-avoid="bottom" data-testid="reply-draft" className="bg-background border-t border-border px-6 mt-auto" style={{ paddingBlock: 'var(--density-header-py)' }}>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-destructive shrink-0">
-                  <File className="w-4 h-4" />
-                  {tList('draft')}
-                </span>
-                <span dir="auto" className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{replyDraft.preview}</span>
-                <span className="flex shrink-0 gap-2">
-                  <Button variant="outline" size="sm" className="gap-1.5" onClick={replyDraft.onEdit} data-testid="reply-draft-edit">
-                    <Pencil className="w-4 h-4" />
-                    {t('edit_draft')}
-                  </Button>
-                  <Button variant="ghost" size="sm" className="gap-1.5" onClick={replyDraft.onDiscard} data-testid="reply-draft-discard">
-                    <Trash2 className="w-4 h-4" />
-                    {tComposer('discard')}
-                  </Button>
-                </span>
-              </div>
+              {replyDraftCard}
             </div>
           )}
 
           {/* Quick Reply Section - hidden for drafts and while loading a new email */}
           {showQuickReply && (<div ref={quickReplyBoxRef} data-quick-reply-box="" data-toast-avoid="bottom" className="bg-background border-t border-border px-6 mt-auto max-sm:scroll-mb-16" style={{ paddingBlock: 'var(--density-header-py)' }}>
+            {/* Team mailboxes: the note line right above the reply box. */}
+            {!isDraft && !isScheduled && <TeamNoteArea messages={teamMessages} docked />}
             <div className="flex items-start" style={{ gap: 'var(--density-item-gap)' }}>
               <div className="flex-shrink-0">
                 <Avatar
@@ -6627,6 +6323,11 @@ export function EmailViewer({
                   {/* Action buttons - show when focused or has text */}
                   {(isQuickReplyFocused || quickReplyText) && (
                     <div className="flex flex-wrap items-center justify-end gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
+                      {quickReplyFrom?.email && (
+                        <span data-testid="quick-reply-from" dir="auto" className="me-auto min-w-0 truncate text-xs text-muted-foreground">
+                          {tComposer('from')}: <span dir="ltr">{quickReplyFrom.name ? `${quickReplyFrom.name} <${toUnicodeEmail(quickReplyFrom.email)}>` : toUnicodeEmail(quickReplyFrom.email)}</span>
+                        </span>
+                      )}
                       <div className="flex flex-wrap items-center gap-2 min-w-0">
                         <Button
                           variant="ghost"
@@ -6778,6 +6479,16 @@ export function EmailViewer({
             <Forward className="w-5 h-5" />
             <span className="text-[0.625rem] font-medium leading-tight truncate max-w-full">{t('forward')}</span>
           </button>
+          {teamNoteAllowed && email && (
+            <button
+              onClick={() => requestNoteField(email.id)}
+              className="flex flex-col items-center justify-center gap-1 py-2 px-1 min-h-[44px] grow shrink-0 basis-[64px] min-w-0 text-muted-foreground active:text-foreground transition-colors duration-150"
+              data-team-note-bar=""
+            >
+              <StickyNote className="w-5 h-5" />
+              <span className="text-[0.625rem] font-medium leading-tight truncate max-w-full">{tTeam('note')}</span>
+            </button>
+          )}
           </>)}
           <button
             onClick={onNavigateNext}
@@ -6843,5 +6554,6 @@ export function EmailViewer({
     </>
     </div>
     </div>
+    </TeamNotesProvider>
   );
 }

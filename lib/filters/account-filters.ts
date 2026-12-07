@@ -1,7 +1,10 @@
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import type { FilterRule, SieveCapabilities, SieveScript } from '@/lib/jmap/sieve-types';
 import { parseScript, type ParseResult } from '@/lib/sieve/parser';
-import { generateScript, VACATION_SCRIPT_NAME } from '@/lib/sieve/generator';
+import {
+  FILTERS_SCRIPT_NAME, findServerVacationScript, generateScript, isManagedScriptName, isServerVacationScript,
+  VACATION_SCRIPT_NAME,
+} from '@/lib/sieve/generator';
 import { filterHooks } from '@/lib/plugin-hooks';
 import type { FilterRuleView } from '@/lib/plugin-types';
 
@@ -26,6 +29,10 @@ export interface AccountFilters {
   /** The script that is active now, which may be the vacation script, or none. */
   activeScriptId: string | null;
   includeVacation: boolean;
+  /** The vacation script the filters include when written (see vacationScriptToInclude). */
+  vacationScriptName: string;
+  /** That include is written for every sender, the audience waits (see isVacationAudienceIdle). */
+  vacationAudienceIdle: boolean;
   capabilities: SieveCapabilities | null;
 }
 
@@ -90,6 +97,63 @@ export function supportsInclude(capabilities: SieveCapabilities | null): boolean
   return capabilities?.sieveExtensions?.includes('include') ?? false;
 }
 
+/**
+ * The vacation script the filters script includes when it is written: the
+ * active one it takes over from; else the one it includes now, so a save of
+ * the rules leaves the auto-reply as it is; else the server's own (see
+ * findServerVacationScript).
+ */
+export function vacationScriptToInclude(
+  scripts: readonly SieveScript[],
+  parsed?: Pick<ParseResult, 'includeVacation' | 'vacationScriptName'>,
+): string {
+  const active = scripts.find(s => s.isActive && isServerVacationScript(s.name));
+  if (active) return active.name;
+  if (parsed?.includeVacation) return parsed.vacationScriptName ?? VACATION_SCRIPT_NAME;
+  return findServerVacationScript(scripts)?.name ?? VACATION_SCRIPT_NAME;
+}
+
+/**
+ * Whether the server says the auto-reply is off. Not known counts as on:
+ * that keeps an auto-reply for some senders to those senders.
+ */
+export async function autoReplyIsOff(client: IJMAPClient, accountId?: string): Promise<boolean> {
+  try {
+    return !(await client.getVacationResponse(accountId)).isEnabled;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a save of the rules writes the vacation include for every sender
+ * although an audience is stored (GenerateOptions.vacationAudienceIdle), as
+ * it stands while the auto-reply is off.
+ *
+ * Where "managed" runs now, as the active script or included by the active
+ * filters script, the server tells whether the auto-reply is on, and the
+ * include is written to match: whoever writes it for every sender has the
+ * server's word that nobody is answered. In every other case the include is
+ * narrowed: a "vacation" script only runs while the auto-reply is on, and of
+ * an include that does not run now nothing tells whom it answers once it
+ * does.
+ */
+export async function isVacationAudienceIdle(
+  client: IJMAPClient,
+  accountId: string,
+  scripts: readonly SieveScript[],
+  script: SieveScript | null | undefined,
+  parsed: Pick<ParseResult, 'vacationAudience' | 'includeVacation' | 'vacationScriptName'>,
+): Promise<boolean> {
+  if (!parsed.vacationAudience) return false;
+  const active = scripts.find(s => s.isActive);
+  if (!active) return false;
+  const managedRuns = active.id === script?.id
+    ? !!parsed.includeVacation && isManagedScriptName(parsed.vacationScriptName ?? VACATION_SCRIPT_NAME)
+    : isManagedScriptName(active.name);
+  return managedRuns && autoReplyIsOff(client, accountId);
+}
+
 // Let plugins graft their managed sections (e.g. an inbox-category
 // classifier) into the script before it becomes the active one. A handler
 // returning a non-string is ignored to keep the upload valid.
@@ -101,14 +165,16 @@ export async function applyScriptTransforms(content: string, accountId: string |
 export async function readAccountFilters(client: IJMAPClient, accountId: string): Promise<AccountFilters> {
   const capabilities = client.getSieveCapabilities(accountId);
   const allScripts = await client.getSieveScripts(accountId);
-  // The server-managed 'vacation' script (RFC 9661 §4) can only be changed
-  // through VacationResponse/set.
-  const scripts = allScripts.filter(s => s.name !== VACATION_SCRIPT_NAME);
+  // The server's vacation script ("vacation", on Stalwart 1.2 "managed",
+  // RFC 9661 §4) can only be changed through VacationResponse/set.
+  const scripts = allScripts.filter(s => !isServerVacationScript(s.name));
   // Writing activates the filters script, which switches off an active
   // server vacation script. Include it instead so both keep working.
   const vacationActive =
-    allScripts.some(s => s.name === VACATION_SCRIPT_NAME && s.isActive) && supportsInclude(capabilities);
-  const script = scripts.find(s => s.isActive) || scripts[0] || null;
+    allScripts.some(s => s.isActive && isServerVacationScript(s.name)) && supportsInclude(capabilities);
+  // Bulwark's own script when none is active: a host's script that its
+  // server rules include must not be taken for the filters.
+  const script = scripts.find(s => s.isActive) || scripts.find(s => s.name === FILTERS_SCRIPT_NAME) || scripts[0] || null;
   const activeScriptId = allScripts.find(s => s.isActive)?.id ?? null;
 
   if (!script) {
@@ -119,6 +185,8 @@ export async function readAccountFilters(client: IJMAPClient, accountId: string)
       parsed: { rules: [], isOpaque: false, externalRequires: [] },
       activeScriptId,
       includeVacation: vacationActive,
+      vacationScriptName: vacationScriptToInclude(allScripts),
+      vacationAudienceIdle: false,
       capabilities,
     };
   }
@@ -132,6 +200,8 @@ export async function readAccountFilters(client: IJMAPClient, accountId: string)
     parsed,
     activeScriptId,
     includeVacation: !parsed.isOpaque && (!!parsed.includeVacation || vacationActive),
+    vacationScriptName: vacationScriptToInclude(allScripts, parsed),
+    vacationAudienceIdle: await isVacationAudienceIdle(client, accountId, allScripts, script, parsed),
     capabilities,
   };
 }
@@ -139,14 +209,18 @@ export async function readAccountFilters(client: IJMAPClient, accountId: string)
 /** The script for `rules`, keeping the account's vacation, its forwarding and external requires. */
 export function renderFiltersScript(
   rules: FilterRule[],
-  filters: Pick<AccountFilters, 'parsed' | 'includeVacation' | 'capabilities'>,
+  filters: Pick<AccountFilters, 'parsed' | 'includeVacation' | 'capabilities'>
+    & Partial<Pick<AccountFilters, 'vacationScriptName' | 'vacationAudienceIdle'>>,
 ): string {
   return generateScript(rules, filters.parsed.vacation, {
     externalRequires: filters.parsed.externalRequires,
     includeVacation: filters.includeVacation,
+    vacationScriptName: filters.vacationScriptName,
     vacationForward: filters.parsed.vacationForward,
     vacationAudience: filters.parsed.vacationAudience,
+    vacationAudienceIdle: filters.vacationAudienceIdle,
     extensions: filters.capabilities?.sieveExtensions,
+    serverRules: filters.parsed.serverRules,
   });
 }
 
@@ -166,7 +240,7 @@ export async function writeFiltersScript(
   if (id) {
     await client.updateSieveScript(id, transformed, true, accountId || undefined);
   } else {
-    id = (await client.createSieveScript('filters', transformed, true, accountId || undefined)).id;
+    id = (await client.createSieveScript(FILTERS_SCRIPT_NAME, transformed, true, accountId || undefined)).id;
   }
   void filterHooks.onFiltersSave.emit({ accountId });
   void filterHooks.onSieveScriptChange.emit({ accountId, script: transformed });

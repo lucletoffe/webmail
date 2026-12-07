@@ -8,6 +8,8 @@ import { IS_LITE, IS_LITE_STALWART, LITE_CONFIG_PATH, withLiteBuildId } from '@/
 import { applyLiteConfig, liteStalwartDefaults } from '@/lib/lite-config';
 import { isConfigData } from '@/lib/config-validation';
 import { setNoThirdPartyTraffic } from '@/lib/third-party-mode';
+import { setTrustedAuthservIds } from '@/lib/trusted-authserv';
+import { setPluginFrameLabel } from '@/lib/plugin-sandbox/frame-origin';
 import { configureErrorReporting, type ClientSettings } from '@/lib/error-reporting/client';
 
 export interface ConfigData {
@@ -35,6 +37,7 @@ export interface ConfigData {
   loginPrivacyPolicyUrl: string;
   loginWebsiteUrl: string;
   loginUsernamePlaceholder: string;
+  loginForgotPasswordUrl: string;
   loginLogoMaxHeight: string;
   loginLogoMaxWidth: string;
   loginShowHeading: boolean;
@@ -65,10 +68,18 @@ export interface ConfigData {
   accountManagementLabel: string;
   /** Stay off every built-in outside host (#903; lib/outgoing-hosts.ts). */
   noThirdPartyTraffic: boolean;
+  /** Mail servers whose Authentication-Results count besides the receiving Stalwart's (lib/trusted-authserv.ts). Absent from servers before it existed. */
+  trustedAuthservIds?: string[];
   /** Lite only: whether sign-out revokes the refresh token (#1388). The server build decides in its token route. */
   oauthRevokeOnSignOut?: boolean;
   /** Server build only; Lite reads it from policy.json (stores/policy-store.ts). */
   errorReporting?: ClientSettings;
+  /**
+   * PLUGIN_FRAME_SUBDOMAIN: the label of the host privileged plugin frames
+   * load from, '' for the webmail's own origin (lib/plugin-sandbox/frame-origin.ts).
+   * Server build only: Lite has no server to answer on a second host name.
+   */
+  pluginFrameSubdomain?: string;
 }
 
 interface AppConfig extends ConfigData {
@@ -155,6 +166,8 @@ export async function fetchConfig(): Promise<ConfigData> {
     .then((data) => {
       configCache = data;
       setNoThirdPartyTraffic(data.noThirdPartyTraffic === true);
+      setTrustedAuthservIds(data.trustedAuthservIds);
+      setPluginFrameLabel(IS_LITE ? '' : data.pluginFrameSubdomain ?? '');
       // Lite configures error reporting from policy.json instead.
       if (!IS_LITE) configureErrorReporting(data.errorReporting ?? null);
       // Fetch admin policy alongside config (non-blocking)
@@ -203,6 +216,7 @@ function configState(data: ConfigData): AppConfig {
       loginPrivacyPolicyUrl: data.loginPrivacyPolicyUrl,
       loginWebsiteUrl: data.loginWebsiteUrl,
       loginUsernamePlaceholder: data.loginUsernamePlaceholder,
+      loginForgotPasswordUrl: data.loginForgotPasswordUrl,
       loginLogoMaxHeight: data.loginLogoMaxHeight,
       loginLogoMaxWidth: data.loginLogoMaxWidth,
       loginShowHeading: data.loginShowHeading,
@@ -273,6 +287,7 @@ export function useConfig(): AppConfig {
     loginPrivacyPolicyUrl: configCache?.loginPrivacyPolicyUrl || '',
     loginWebsiteUrl: configCache?.loginWebsiteUrl || '',
     loginUsernamePlaceholder: configCache?.loginUsernamePlaceholder || '',
+    loginForgotPasswordUrl: configCache?.loginForgotPasswordUrl || '',
     loginLogoMaxHeight: configCache?.loginLogoMaxHeight || '',
     loginLogoMaxWidth: configCache?.loginLogoMaxWidth || '',
     loginShowHeading: configCache?.loginShowHeading ?? true,

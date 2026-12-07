@@ -9,7 +9,8 @@ import { TermInfo } from "@/components/ui/term";
 import { IconButton } from "@/components/ui/icon-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
-import { FilterRuleModal } from "@/components/filters/filter-rule-modal";
+import { RuleEditor } from "@/components/filters/rule-editor";
+import { previewRule } from "@/lib/filters/rule-preview";
 import { SieveEditorModal } from "@/components/filters/sieve-editor-modal";
 import { useFilterStore } from "@/stores/filter-store";
 import { useAuthStore } from "@/stores/auth-store";
@@ -21,10 +22,11 @@ import type { Mailbox } from "@/lib/jmap/types";
 import { forwardsAround, inRunOrder, worstCaseForwards } from "@/lib/filters/forward-limit";
 import { isPeriodBoundary, periodStatus, supportsPeriods } from "@/lib/sieve/period";
 import { supportsRegex } from "@/lib/sieve/regex";
+import { isManagedScriptName } from "@/lib/sieve/generator";
 import { formatDateTime } from "@/lib/utils";
 import { useVacationStore } from "@/stores/vacation-store";
 import { useManagedAccountStore } from "@/stores/managed-account-store";
-import { planOnServer, runRuleOnFolder } from "@/lib/filters/quick-rule-flow";
+import { runRuleOnScope, type ApplyScope } from "@/lib/filters/rule-scope";
 import { resolveMailboxRuleTarget } from "@/lib/filters/quick-rule-target";
 import { localizeMailboxName } from "@/lib/mailbox-label";
 import {
@@ -212,7 +214,6 @@ export function VisualRuleSummary({ rule }: { rule: FilterRule }) {
 export function FilterSettings() {
   const t = useTranslations("settings.filters");
   const tNotifications = useTranslations("notifications");
-  const tMenu = useTranslations("context_menu");
   const tSidebar = useTranslations("sidebar");
   // The raw script editor is for people who asked for the advanced settings,
   // unless the script is one only it can edit. A search result shows it once.
@@ -236,7 +237,9 @@ export function FilterSettings() {
     rawScript,
     vacationSettings,
     includeVacation,
+    vacationScriptName,
     vacationForward,
+    serverRules,
     sieveCapabilities,
     selectAccount,
     saveFilters,
@@ -299,8 +302,11 @@ export function FilterSettings() {
   const vacationStoreEnabled = useVacationStore((s) => s.isEnabled);
   // Vacation uses a separate per-(primary)-account mechanism (RFC 9661), so the
   // "vacation active" banner only applies when editing the personal account.
+  // An include of Stalwart 1.2's "managed" stays while the auto-reply is off
+  // (stores/filter-store.ts), so only the server says whether that one is on.
+  const includesAutoReply = includeVacation && !isManagedScriptName(vacationScriptName);
   const vacationEnabled =
-    isPrimaryAccount && (vacationStoreEnabled || vacationSettings?.isEnabled || includeVacation);
+    isPrimaryAccount && (vacationStoreEnabled || vacationSettings?.isEnabled || includesAutoReply);
 
   const [editingRule, setEditingRule] = useState<FilterRule | undefined>();
   const [showRuleModal, setShowRuleModal] = useState(false);
@@ -396,13 +402,9 @@ export function FilterSettings() {
     const folder = localizeMailboxName(inbox.role, inbox.name, (k) => tSidebar(`mailboxes.${k}`));
     return { inbox, target, folder };
   }, [isPrimaryAccount, client, storeMailboxes, tSidebar]);
-  const countInInbox = useCallback(async (rule: FilterRule) => {
-    if (!inboxOffer) return 0;
-    return (await planOnServer(inboxOffer.target, rule, inboxOffer.inbox.id)).ids.length;
-  }, [inboxOffer]);
 
   const handleSaveRule = useCallback(
-    async (rule: FilterRule, options?: { applyToExisting: boolean }) => {
+    async (rule: FilterRule, options?: { applyTo: ApplyScope }) => {
       const previousRules = [...rules];
       if (editingRule) {
         updateRule(rule.id, rule);
@@ -421,18 +423,16 @@ export function FilterSettings() {
           return;
         }
         // The box in the dialog: run the saved rule over the Inbox now.
-        if (options?.applyToExisting && inboxOffer) {
-          void runRuleOnFolder(
-            inboxOffer.target,
-            rule,
-            inboxOffer.inbox.id,
-            inboxOffer.folder,
-            { notifications: tNotifications, filters: t, menu: tMenu },
-          );
+        if (options?.applyTo && options.applyTo !== "new" && inboxOffer) {
+          void runRuleOnScope(inboxOffer.target, rule, options.applyTo, inboxOffer.inbox.id, {
+            running: (name) => t("editor.applying", { name }),
+            applied: (count) => tNotifications("rule_applied", { count }),
+            failed: tNotifications("rule_apply_failed"),
+          });
         }
       }
     },
-    [editingRule, updateRule, addRule, rules, client, saveFilters, tNotifications, inboxOffer, t, tMenu]
+    [editingRule, updateRule, addRule, rules, client, saveFilters, tNotifications, inboxOffer, t]
   );
 
   const handleSaveSieve = useCallback(
@@ -598,6 +598,25 @@ export function FilterSettings() {
                   {t("reset_to_visual")}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Shown so nothing in the filters script runs out of the user's sight. */}
+        {!isOpaque && serverRules && (
+          <div
+            className="flex items-start gap-3 p-3 rounded-md border border-border"
+            data-testid="server-rules"
+          >
+            <div className="pt-0.5 text-muted-foreground" aria-hidden="true">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-foreground">{t("server_rules")}</p>
+              <p className="text-xs text-muted-foreground">{t("server_rules_description")}</p>
+              <pre dir="ltr" className="mt-1.5 text-xs font-mono whitespace-pre-wrap break-all text-muted-foreground bg-muted rounded p-2 max-h-32 overflow-y-auto">
+                {serverRules}
+              </pre>
             </div>
           </div>
         )}
@@ -828,8 +847,15 @@ export function FilterSettings() {
       </div>
 
       {showRuleModal && (
-        <FilterRuleModal
+        <RuleEditor
           rule={editingRule}
+          previewMatches={inboxOffer ? (r, o) => previewRule(inboxOffer.target, r, { ...o, folderId: inboxOffer.inbox.id }) : undefined}
+          onDelete={editingRule ? () => {
+            const id = editingRule.id;
+            setShowRuleModal(false);
+            setEditingRule(undefined);
+            void handleDelete(id);
+          } : undefined}
           mailboxes={mailboxes}
           maxRedirects={sieveCapabilities?.maxNumberRedirects}
           periodsSupported={supportsPeriods(sieveCapabilities?.sieveExtensions)}
@@ -838,7 +864,6 @@ export function FilterSettings() {
           forwardsAfter={forwardsOfEdited.after}
           offerApplyToExisting={!!inboxOffer}
           applyExistingFolder={inboxOffer?.folder}
-          countExisting={inboxOffer ? countInInbox : undefined}
           onSave={handleSaveRule}
           onClose={() => {
             setShowRuleModal(false);

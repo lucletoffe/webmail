@@ -13,6 +13,7 @@ import { useEmailStore } from '@/stores/email-store';
 import { hiddenSharedMailIds, setSharedMailAccountHidden } from '@/lib/shared-mail-visibility';
 import { sharedMailOrderIds, sortSharedMailAccounts } from '@/lib/shared-mail-order';
 import { localizeMailboxName } from '@/lib/mailbox-label';
+import { COMPOSE_PLACEMENTS, type ComposePlacement } from '@/lib/compose-placement';
 
 const INTERFACE_LAYOUT_KEYS: Record<InterfaceLayout, string> = {
   default: 'default',
@@ -125,13 +126,23 @@ export function LayoutSection() {
 export function SidebarSection() {
   const t = useTranslations('settings.appearance');
   const tP3 = useTranslations('mail_p3_conv');
-  const { sidebarAccountSwitcher, showRailAccountList, colorfulSidebarIcons, showFolderTotalCount, updateSetting } = useSettingsStore();
+  const { sidebarAccountSwitcher, composePlacement, showRailAccountList, colorfulSidebarIcons, showFolderTotalCount, interfaceLayout, updateSetting } = useSettingsStore();
   const accounts = useAccountStore(s => s.accounts);
   const multiAccount = accounts.length > 1;
 
   return (
     <SettingsSection id="sidebar" title={t('sections.sidebar')}>
-      {/* Compose sits under the switcher now, not over the list (mail-p3-11). */}
+      {/* Mountain View has its own Compose button in the folder column. */}
+      {interfaceLayout !== 'mountain-view' && (
+        <SettingItem label={t('compose_placement.label')} description={t('compose_placement.description')}>
+          <RadioGroup
+            value={composePlacement}
+            onChange={(value) => updateSetting('composePlacement', value as ComposePlacement)}
+            options={COMPOSE_PLACEMENTS.map((value) => ({ value, label: t(`compose_placement.${value}`) }))}
+          />
+        </SettingItem>
+      )}
+
       <SettingItem label={t('sidebar_account_switcher.label')} description={tP3('sidebar_account_switcher_description')}>
         <ToggleSwitch
           checked={sidebarAccountSwitcher}
@@ -146,12 +157,16 @@ export function SidebarSection() {
         />
       </SettingItem>
 
-      <SettingItem label={t('show_folder_total_count.label')} description={t('show_folder_total_count.description')}>
-        <ToggleSwitch
-          checked={showFolderTotalCount}
-          onChange={(checked) => updateSetting('showFolderTotalCount', checked)}
-        />
-      </SettingItem>
+      {/* Mountain View shows one count per folder, whatever this says (#1692):
+          the unread count, or the total where the folder's own counter is set to it. */}
+      {interfaceLayout !== 'mountain-view' && (
+        <SettingItem label={t('show_folder_total_count.label')} description={t('show_folder_total_count.description')}>
+          <ToggleSwitch
+            checked={showFolderTotalCount}
+            onChange={(checked) => updateSetting('showFolderTotalCount', checked)}
+          />
+        </SettingItem>
+      )}
 
       {/* The rail avatars only mean something with a second account. */}
       {multiAccount && (
@@ -184,6 +199,8 @@ export function MultipleAccountsSection() {
   const compactSharedMailboxes = useSettingsStore(s => s.compactSharedMailboxes);
   const hiddenSharedMailAccounts = useSettingsStore(s => s.hiddenSharedMailAccounts);
   const hiddenSharedIds = hiddenSharedMailIds(hiddenSharedMailAccounts, activeAccountId);
+  const unifiedExcludedSharedAccounts = useSettingsStore(s => s.unifiedExcludedSharedAccounts);
+  const unifiedExcludedIds = hiddenSharedMailIds(unifiedExcludedSharedAccounts, activeAccountId);
   const sharedMailAccountOrder = useSettingsStore(s => s.sharedMailAccountOrder);
   // In the sidebar's order: by name, then the login's saved order.
   const sharedMailAccounts = useMemo(() => {
@@ -281,6 +298,45 @@ export function MultipleAccountsSection() {
             onChange={(v) => updateSetting('includeGroupInUnified', v)}
           />
         </SettingItem>
+      )}
+
+      {/* Which shared mailboxes the unified mailbox merges, one by one (#962):
+          an info@ read now and then can stay out of it and in the sidebar.
+          With only one, the switch above already is that choice. */}
+      {enableUnifiedMailbox && includeGroupInUnified && activeAccountId && sharedMailAccounts.length > 1
+        && !isSettingHidden('includeGroupInUnified') && !isSettingLocked('includeGroupInUnified') && (
+        <div className="ms-4 border-s-2 border-border ps-3 space-y-2 py-2" data-testid="unified-shared-account-list">
+          <div>
+            <div className="text-sm font-medium text-foreground">{t('unified_mailbox.include_group.accounts_label')}</div>
+            <div className="text-xs text-muted-foreground">{t('unified_mailbox.include_group.accounts_description')}</div>
+          </div>
+          <div className="space-y-0.5">
+            {sharedMailAccounts.map(({ id, name }) => {
+              const checked = !unifiedExcludedIds.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => updateSetting(
+                    'unifiedExcludedSharedAccounts',
+                    setSharedMailAccountHidden(unifiedExcludedSharedAccounts, activeAccountId, id, checked),
+                  )}
+                  className="w-full flex items-center gap-2.5 py-1.5 px-2 rounded-md hover:bg-muted/50 text-start"
+                  role="checkbox"
+                  aria-checked={checked}
+                >
+                  <span className={cn(
+                    "flex items-center justify-center w-4 h-4 rounded border flex-shrink-0 transition-colors",
+                    checked ? "bg-primary border-primary text-primary-foreground" : "border-border"
+                  )}>
+                    {checked && <Check className="w-3 h-3" />}
+                  </span>
+                  <span className="text-sm text-foreground truncate">{name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       {enableUnifiedMailbox && anyCrossAllowed && crossViews.map(({ setting, value, allowed, labelKey, descKey }) => (

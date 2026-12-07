@@ -20,7 +20,7 @@ vi.mock('@/components/layout/mv-top-bar', () => ({ MvTopBar: () => null }));
 vi.mock('@/components/plugins/app-top-banner-slot', () => ({ AppTopBannerSlot: () => null }));
 vi.mock('@/hooks/use-sidebar-apps', () => ({
   useSidebarApps: () => ({
-    showAppsModal: false, inlineApp: null, loadedApps: [], handleManageApps: vi.fn(),
+    showAppsModal: false, inlineApp: null, handleManageApps: vi.fn(),
     handleInlineApp: vi.fn(), closeInlineApp: vi.fn(), closeAppsModal: vi.fn(),
   }),
 }));
@@ -423,6 +423,15 @@ describe('ContactsApp', () => {
       await waitFor(() => expect(lastToast()?.title).toBe('merge_failed'));
       expect(useContactStore.getState().contacts).toHaveLength(2);
     });
+  });
+
+  it("opens a group from the Groups on a contact's page (#1881)", () => {
+    const team: ContactCard = { id: 'g-team', addressBookIds: {}, kind: 'group', name: { full: 'Team' }, members: { 'c-alice': true, 'c-bob': true } };
+    renderContacts([alice, bob, team]);
+    fireEvent.click(screen.getByText('Alice Smith'));
+    const groups = screen.getByText('detail.groups').closest('section') as HTMLElement;
+    fireEvent.click(within(groups).getByRole('button', { name: 'Team' }));
+    expect(screen.getByText('groups.members_label')).toBeInTheDocument();
   });
 
   it("marks no member in the list on a group's page, even with a contact open before", () => {

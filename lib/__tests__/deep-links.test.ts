@@ -5,8 +5,10 @@ import {
   isFolderLinkOpen,
   pathNamesMailFolder,
   buildMailPath,
+  mailDeepLinkPath,
   parseMailPath,
   buildCalendarPath,
+  calendarEventLinkState,
   parseCalendarPath,
   formatLinkDate,
   parseLinkDate,
@@ -24,8 +26,10 @@ import {
 import {
   UNIFIED_MAILBOX_IDS,
   CROSS_VIEW_IDS,
+  type CalendarEvent,
   type Mailbox,
 } from '@/lib/jmap/types';
+import { expandRecurringEvents } from '@/lib/recurrence-expansion';
 
 function mailbox(partial: Partial<Mailbox> & { id: string }): Mailbox {
   return {
@@ -185,6 +189,14 @@ describe('mail paths', () => {
     expect(parseMailPath(['thread', 't1'])).toEqual({ kind: 'thread', id: 't1', accountId: undefined });
   });
 
+  it('round-trips a notification link to a message at a note', () => {
+    const path = mailDeepLinkPath({ kind: 'message', id: 'm1', slot: 2, ownerAccountId: 'g', note: 'n1' });
+    expect(path).toBe('/mail/message/m1?slot=2&owner=g&note=n1');
+    expect(parseMailPath(['message', 'm1'], new URLSearchParams('slot=2&owner=g&note=n1'))).toEqual({
+      kind: 'message', id: 'm1', slot: 2, ownerAccountId: 'g', note: 'n1',
+    });
+  });
+
   it("reads a notification's reply flag on a message link, and only there", () => {
     expect(parseMailPath(['message', 'm1'], new URLSearchParams('slot=1&owner=a&reply=1'))).toMatchObject({
       kind: 'message', id: 'm1', slot: 1, ownerAccountId: 'a', reply: true,
@@ -193,6 +205,14 @@ describe('mail paths', () => {
     expect(parseMailPath(['message', 'm1'])).not.toHaveProperty('reply');
     expect(parseMailPath(['folder', 'inbox'], new URLSearchParams('reply=1'))).not.toHaveProperty('reply');
     expect(parseMailPath(['thread', 't1'], new URLSearchParams('reply=1'))).not.toHaveProperty('reply');
+  });
+
+  it("reads a mention's note on a message link, and only there", () => {
+    expect(parseMailPath(['message', 'm1'], new URLSearchParams('slot=0&owner=g&note=n1'))).toEqual({
+      kind: 'message', id: 'm1', slot: 0, ownerAccountId: 'g', note: 'n1',
+    });
+    expect(parseMailPath(['message', 'm1'], new URLSearchParams('note='))).not.toHaveProperty('note');
+    expect(parseMailPath(['folder', 'inbox'], new URLSearchParams('note=n1'))).not.toHaveProperty('note');
   });
 
   it('reads the fullscreen marker on message links', () => {
@@ -313,6 +333,24 @@ describe('calendar paths', () => {
       .toEqual({ kind: 'event', id: 'e1', accountId: 'acc-2' });
   });
 
+  it('links an occurrence the browser expanded by its series, the id its server knows', () => {
+    const series = {
+      id: 'evt-1', uid: 'u1', title: 'Weekly', start: '2026-08-03T10:00:00', duration: 'PT1H',
+      timeZone: 'Europe/Berlin', showWithoutTime: false, calendarIds: { c1: true },
+      recurrenceRules: [{ '@type': 'RecurrenceRule', frequency: 'weekly' }],
+    } as unknown as CalendarEvent;
+    const occurrence = expandRecurringEvents([series], '2026-08-09T00:00:00', '2026-08-16T00:00:00')[0];
+    expect(occurrence.id).toBe('evt-1:2026-08-10T10:00:00');
+    const path = buildCalendarPath({ view: 'month', date: null, ...calendarEventLinkState(occurrence) });
+    expect(path).toBe('/calendar/event/evt-1');
+  });
+
+  it('links a shared or other login\'s event by its own id, with its account and login', () => {
+    const event = { id: 'acc-2:e1', originalId: 'e1', accountId: 'acc-2', localAccountId: 'login-b' };
+    expect(calendarEventLinkState(event, 'login-a')).toEqual({ eventId: 'e1', accountId: 'acc-2', login: 'login-b' });
+    expect(calendarEventLinkState(event, 'login-b')).toEqual({ eventId: 'e1', accountId: 'acc-2', login: null });
+  });
+
   it('accepts a bare date with no view', () => {
     expect(parseCalendarPath(['2026-08-06'])).toMatchObject({ kind: 'view', view: 'month' });
   });
@@ -404,6 +442,11 @@ describe('matchSurface', () => {
     expect(matchSurface('/de/calendar/day/2026-08-06'))
       .toEqual({ surface: 'calendar', segments: ['day', '2026-08-06'] });
     expect(matchSurface('/de')).toEqual({ surface: 'mail', segments: [] });
+  });
+
+  it('maps /tasks to the Tasks app (#1698), not to the calendar', () => {
+    expect(matchSurface('/tasks')).toEqual({ surface: 'tasks', segments: [] });
+    expect(matchSurface('/de/tasks')).toEqual({ surface: 'tasks', segments: [] });
   });
 
   it('strips query and hash', () => {

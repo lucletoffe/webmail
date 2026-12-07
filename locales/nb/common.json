@@ -6,6 +6,7 @@
     "username_placeholder": "user@example.com",
     "password_label": "Passord",
     "password_placeholder": "Skriv inn passordet ditt",
+    "forgot_password": "Har du glemt passordet?",
     "jmap_server_label": "Server",
     "jmap_server_auto_picked": "Serveren ble valgt ut fra e-postdomenet ditt.",
     "sign_in": "Logg på",
@@ -23,7 +24,9 @@
       "totp_invalid": "Ugyldig autentiseringskode. Sjekk autentiseringsappen din og prøv igjen.",
       "oauth_discovery_failed": "SSO er aktivert, men identitetsleverandøren kunne ikke nås. Sjekk OAuth-konfigurasjonen.",
       "oauth_issuer_mismatch": "Innlogging med denne leverandøren er ikke satt opp riktig. Administratoren må angi leverandørens issuer-adresse.",
-      "token_exchange_failed": "Passordet og koden ble godtatt, men e-postserveren nektet å starte en økt for denne appen. Be administratoren din om å sjekke OAuth-klientinnstillingene."
+      "token_exchange_failed": "Passordet og koden ble godtatt, men e-postserveren nektet å starte en økt for denne appen. Be administratoren din om å sjekke OAuth-klientinnstillingene.",
+      "login_refused": "E-postserveren avviste denne påloggingen før den sjekket koden din. Be administratoren din om å sjekke OAuth-klientinnstillingene.",
+      "primary_sign_in_required": "Logg først inn på hovedkontoen din. Denne serveren kan bare legges til som en ekstra konto."
     },
     "show_password": "Vis passord",
     "hide_password": "Skjul passord",
@@ -75,6 +78,19 @@
       "description": "This sign-in page was opened by an app on this device. Your sign-in for {username} will be handed to the app that registered the Bulwark link. Continue only if you started this from the Bulwark mobile app.",
       "confirm": "Hand over to the app",
       "cancel": "Stay in the webmail"
+    },
+    "web_app": {
+      "entry_title": "Skriv inn koden fra nettleseren",
+      "code_label": "Kode",
+      "continue": "Fortsett",
+      "cancel": "Avbryt",
+      "start_again": "Start på nytt",
+      "wrong_code": "Feil kode. {count, plural, one {# forsøk} other {# forsøk}} igjen.",
+      "not_ready": "Fullfør innloggingen i nettleseren først.",
+      "failed": "Kunne ikke logge inn. Prøv igjen.",
+      "expired": "Denne innloggingen er utløpt.",
+      "display_title": "Skriv inn denne koden i {app}",
+      "display_warning": "Skriv den bare inn i {app} på denne enheten. Gi aldri denne koden til noen."
     },
     "oauth_completing": "Fullfører pålogging...",
     "oauth_error": {
@@ -138,6 +154,7 @@
     "filter_values_hint": "Skill flere verdier med komma."
   },
   "sidebar": {
+    "sign_in_again": "Logg inn igjen",
     "close": "Lukk",
     "compose": "Skriv",
     "compose_hint": "Skriv (c)",
@@ -158,6 +175,7 @@
     "settings": "Innstillinger",
     "admin": "Administrasjon",
     "files": "Filer",
+    "tasks": "Oppgaver",
     "loading_mailboxes": "Laster inn postkasser...",
     "push_connected": "Sanntidsoppdateringer er aktive",
     "push_disconnected": "Sanntidsoppdateringer er inaktive",
@@ -211,6 +229,7 @@
     "show_fewer_tags": "Vis færre",
     "folders": "Mapper",
     "your_folders": "Dine mapper",
+    "favorites": "Favoritter",
     "create_folder": "Opprett mappe",
     "show_more": "Mer",
     "show_fewer": "Mindre",
@@ -239,7 +258,9 @@
     "mv_add_another_account": "Legg til en annen konto",
     "mv_manage_account": "Administrer kontoen",
     "mv_storage_used": "{percent} % av {total} brukt",
-    "accessibility": "Tilgjengelighet"
+    "accessibility": "Tilgjengelighet",
+    "folder_hidden": "Mappen er skjult. Vis den igjen under Innstillinger › Mapper og etiketter.",
+    "folder_hide_failed": "Kunne ikke skjule mappen."
   },
   "account_unread": {
     "others": "Uleste i andre kontoer: {count}",
@@ -350,7 +371,9 @@
     "sections": {
       "unread": "Uleste",
       "everything_else": "Alt annet",
-      "unread_empty": "Du har lest alle meldingene i innboksen."
+      "unread_empty": "Du har lest alle meldingene i innboksen.",
+      "unread_newer": "Nyere uleste",
+      "unread_older": "Eldre uleste"
     },
     "columns": {
       "from": "Fra",
@@ -378,6 +401,8 @@
     "replied": "Besvart",
     "forwarded": "Videresendt",
     "has_attachment": "Har vedlegg",
+    "high_importance": "Høy prioritet",
+    "low_importance": "Lav prioritet",
     "conversations_range": "{from}–{to, number} av {total, number}",
     "conversations_count": "{count} av {total} samtaler",
     "conversations_count_plus": "{count}+ samtaler",
@@ -814,7 +839,8 @@
       "event_status_tentative": "Foreløpig",
       "event_status_cancelled": "Avlyst",
       "expand": "Vis detaljer",
-      "collapse": "Skjul detaljer"
+      "collapse": "Skjul detaljer",
+      "optional_role": "Deltakelsen din er valgfri"
     },
     "send": "Send",
     "more": "mer",
@@ -965,6 +991,50 @@
     "restore_to": "Flytt tilbake til {folder}",
     "delete_forever": "Slett for godt"
   },
+  "team_mailboxes": {
+    "note": "Notat",
+    "add_note": "Legg til notat",
+    "field_label": "Notat",
+    "placeholder": "Notat til teamet, @ for å nevne",
+    "chars_left": "{count, plural, one {# tegn igjen} other {# tegn igjen}}",
+    "too_long": "{count, plural, one {# tegn for langt} other {# tegn for langt}}",
+    "sending": "Sender…",
+    "save_failed": "Notatet kunne ikke lagres.",
+    "retry": "Prøv igjen",
+    "full": "Denne postkassen er full. Spør administratoren din.",
+    "read_only": "Notater kan ikke lagres i denne postkassen. Spør administratoren din.",
+    "read_only_member": "Du kan lese notater her, men ikke skrive dem.",
+    "offline": "Du er frakoblet. Du kan skrive notater når du er tilkoblet igjen.",
+    "team_only": "Bare teamet ditt ser dette",
+    "list_label": "Notater",
+    "delete": "Slett notat",
+    "note_from": "Notat fra {name}, {time}",
+    "new_note_from": "Nytt notat fra {name}",
+    "deleted": "Notatet er slettet",
+    "undo": "Angre",
+    "delete_failed": "Notatet kunne ikke slettes.",
+    "load_failed": "Notatene kunne ikke lastes inn.",
+    "timeline_assigned": "{name} tildelte dette til {assignee}",
+    "timeline_took": "{name} tok dette",
+    "timeline_unassigned": "{name} fjernet tildelingen",
+    "timeline_unassigned_person": "{name} fjernet {assignee} fra dette",
+    "timeline_left": "{name} er ikke lenger på dette",
+    "timeline_done": "{name} merket dette som ferdig",
+    "timeline_reopened": "{name} åpnet dette igjen",
+    "someone": "et teammedlem",
+    "summary_count": "{count, plural, one {# notat} other {# notater}}",
+    "summary_latest": "{name}: {text}",
+    "row_count_new": "{count, plural, one {# notat, nytt} other {# notater, nye}}",
+    "filter_label": "Filter",
+    "filter_open": "Åpne",
+    "filter_mine": "Tildelt meg",
+    "filter_mentions": "Nevner meg",
+    "filter_notes": "Med notater",
+    "mention_list": "Personer i dette teamet",
+    "mentioned_you": "{name} nevnte deg i «{subject}»",
+    "mentioned_you_hidden": "Du ble nevnt i en teampostkasse",
+    "show": "Vis"
+  },
   "mail_p3_actions": {
     "move_to_inbox": "Flytt til innboksen",
     "delete_forever_title": "Slette denne meldingen for godt?",
@@ -1027,6 +1097,7 @@
     "reply_all_to": "Svar alle",
     "forward_message": "Videresend",
     "from": "Fra",
+    "from_account": "Konto: {name}",
     "to": "Til",
     "cc": "Cc",
     "bcc": "Bcc",
@@ -1106,6 +1177,12 @@
     "option_priority_high": "Høy",
     "option_priority_normal": "Normal",
     "option_priority_low": "Lav",
+    "file_in": "Arkiver i mappe",
+    "file_in_chosen": "Arkiver i {folder}",
+    "file_in_hint": "Når den er sendt, havner meldingen din og den du svarer på, i denne mappen",
+    "file_in_none": "Ikke arkiver",
+    "file_in_failed": "Sendt, men kunne ikke arkiveres i {folder}.",
+    "file_in_reply_elsewhere": "Originalen er flyttet til {folder}. Svaret ditt blir liggende i Sendt, siden det ble sendt fra en annen konto.",
     "validation": {
       "recipient_required": "Legg til minst én mottaker før du sender",
       "body_required": "Skriv en melding eller legg ved en fil",
@@ -1127,6 +1204,7 @@
     "recipients_refused": "Ikke sendt: serveren avviste {recipients}.",
     "recipients_partly_refused": "Serveren avviste {recipients}. De andre mottakerne får meldingen.",
     "send_offline": "Du ser ut til å være frakoblet. Meldingen er her fortsatt, send den på nytt når du er tilkoblet igjen.",
+    "archive_after_reply_queued": "Meldingen sendes når du er tilkoblet igjen. Originalen blir liggende i innboksen.",
     "formatting": "Formatering",
     "send_recipients_rejected": "Ikke sendt – serveren avviste alle mottakerne.",
     "send_plugin_failed": "Ikke sendt - et tillegg som står for sendingen, mislyktes eller brukte for lang tid. Sjekk Sendt-mappen før du sender på nytt.",
@@ -1225,9 +1303,11 @@
       "link_text": "Tekst",
       "link_invalid": "Adressen kan ikke inneholde mellomrom",
       "table": "Tabell",
+      "format_painter": "Kopier formatering",
       "clear_formatting": "Fjern formatering",
       "undo": "Angre",
       "redo": "Gjenta",
+      "cell_background": "Cellebakgrunn",
       "add_row_above": "Legg til rad over",
       "add_row_below": "Legg til rad nedenfor",
       "add_column_before": "Legg til kolonne før",
@@ -1293,6 +1373,10 @@
       "plain_text": "[Bilde: {alt}]"
     }
   },
+  "upload_rate_limit": {
+    "retry_in": "For mange opplastinger. Prøv igjen om {minutes, plural, one {# minutt} other {# minutter}}.",
+    "retry_later": "For mange opplastinger. Prøv igjen senere."
+  },
   "attachment_rename": {
     "rename": "Gi nytt navn",
     "rename_named": "Gi {name} nytt navn",
@@ -1312,6 +1396,7 @@
     "from_sub_address": "Bruk en underadresse…",
     "from_edit_sender": "Rediger avsender…",
     "shortcut_insert_link": "Sett inn lenke",
+    "shortcut_paste_plain": "Lim inn som ren tekst",
     "shortcut_save_draft": "Lagre utkast",
     "shortcut_show_cc": "Vis kopi",
     "shortcut_show_bcc": "Vis blindkopi"
@@ -1333,6 +1418,7 @@
     "success": "Vellykket",
     "cancel": "Avbryt",
     "save": "Lagre",
+    "ready_to_save": "Klar til å lagres",
     "delete": "Slett",
     "edit": "Rediger",
     "close": "Lukk",
@@ -1699,6 +1785,7 @@
         "extra_compact": "Ekstra kompakt",
         "compact": "Kompakt",
         "regular": "Vanlig",
+        "regular_no_avatars": "Vanlig uten avatarer",
         "comfortable": "Luftig"
       },
       "interface_layout": {
@@ -1729,6 +1816,13 @@
         "label": "Kontobytter øverst i sidefeltet",
         "description": "Vis kontobytteren over mappene og den runde Skriv-knappen over meldingslisten. Slå av for å plassere Skriv over mappene i stedet."
       },
+      "compose_placement": {
+        "label": "Skriv-knappen",
+        "description": "Hvor Skriv-knappen er på en datamaskin. På telefonen ligger den alltid over meldingslisten.",
+        "floating": "Over meldingslisten",
+        "sidebar": "Øverst i mappefeltet",
+        "rail": "Øverst i navigasjonsfeltet"
+      },
       "show_rail_account_list": {
         "label": "Vis kontobilder i navigasjonsfeltet",
         "description": "Vis et kontobilde for hver konto nederst i navigasjonsfeltet, slik at du raskt kan bytte konto. En utloggingsknapp vises nedenfor."
@@ -1742,7 +1836,9 @@
         },
         "include_group": {
           "label": "Ta med gruppeinnbokser",
-          "description": "Ta også med delte innbokser og gruppeinnbokser i den samlede visningen."
+          "description": "Ta også med delte innbokser og gruppeinnbokser i den samlede visningen.",
+          "accounts_label": "Delte postbokser i den samlede postboksen",
+          "accounts_description": "Fjern haken ved en postboks du ikke leser hver dag. Den blir værende i sidepanelet."
         }
       },
       "all_mail": {
@@ -1818,6 +1914,8 @@
       "title": "E-postetiketter",
       "description": "Lag etiketter for å sortere meldingene dine. Etikettene lagres sammen med meldingene på serveren.",
       "add_keyword": "Legg til etikett",
+      "sort_az": "Sorter A–Å",
+      "sorted": "Etiketter sortert A–Å",
       "empty": "Ingen etiketter ennå.",
       "label_field": "Visningsnavn",
       "label_placeholder": "f.eks. arbeid, personlig, haster",
@@ -2019,9 +2117,19 @@
     "email_behavior": {
       "inbox_type": {
         "label": "Innbokstype",
-        "description": "«Uleste først» viser de 25 nyeste uleste meldingene i en egen del over resten av innboksen",
+        "description": "«Uleste først» viser de nyeste uleste meldingene i en egen del over resten av innboksen",
         "default": "Standard",
         "unread_first": "Uleste først"
+      },
+      "unread_section_size": {
+        "label": "Uleste meldinger som vises",
+        "description": "Hvor mange av de nyeste uleste meldingene delen «Uleste først» viser",
+        "5": "5 meldinger",
+        "10": "10 meldinger",
+        "15": "15 meldinger",
+        "20": "20 meldinger",
+        "25": "25 meldinger",
+        "50": "50 meldinger"
       },
       "clear_search_on_folder_change": {
         "label": "Tøm søket ved bytte av mappe",
@@ -2036,6 +2144,10 @@
       "request_read_receipt": {
         "label": "Be om lesebekreftelser som standard",
         "description": "Be automatisk om lesebekreftelse når du skriver en ny melding."
+      },
+      "request_dsn": {
+        "label": "Be om leveringsvarsel som standard",
+        "description": "Slår på leveringsvarsel for hver melding du skriver, der e-postserveren din tilbyr det."
       },
       "read_receipt_response": {
         "label": "Svar på forespørsler om lesebekreftelse",
@@ -2120,6 +2232,10 @@
         "label": "Vis vedlegg i listen",
         "description": "Vis vedlagte filer under hver melding, så du kan åpne dem rett fra listen. Bindersen vises uansett."
       },
+      "show_tag_chips": {
+        "label": "Vis etiketter i listen",
+        "description": "Vis etiketter ved siden av avsender eller emne i meldingslisten"
+      },
       "plain_text_mode": {
         "label": "Kun ren tekst",
         "description": "Deaktiver redigering av formatert tekst, og send all e-post som ren tekst, også svar og videresendinger"
@@ -2131,6 +2247,12 @@
       "quick_reply": {
         "label": "Hurtigsvar",
         "description": "Vis feltet for hurtigsvar under meldinger."
+      },
+      "reply_quote": {
+        "label": "Sitert tekst i svar",
+        "description": "Sammenslått skjuler de siterte meldingene bak •••. Utvidet viser dem i sin helhet når du åpner et svar.",
+        "collapsed": "Sammenslått",
+        "expanded": "Utvidet"
       },
       "auto_select_reply_identity": {
         "label": "Svar fra mottatt adresse",
@@ -2183,7 +2305,7 @@
       },
       "always_light_mode": {
         "label": "Vis alltid e-poster i lysmodus",
-        "description": "Vis e-postinnhold i lys modus selv når programmet bruker mørk modus. Dette unngår problemer ved konvertering til mørk modus."
+        "description": "Vis e-post, og teksten du skriver, på lys bakgrunn selv når appen bruker mørk modus"
       },
       "external_content": {
         "label": "Eksternt innhold",
@@ -2260,6 +2382,10 @@
         "label": "Advarsel om plassholdere",
         "description": "Be om bekreftelse før du sender en melding som fortsatt har plassholdere som [TIME] eller [Ditt navn], tomme malfelt eller uferdig tekst som TODO eller TBD."
       },
+      "archive_after_reply": {
+        "label": "Arkiver etter svar",
+        "description": "Når du svarer på eller videresender en melding i innboksen, arkiveres den når meldingen din er sendt."
+      },
       "recipient_mentions": {
         "label": "Nevn mottakere med @",
         "description": "Når du skriver @ i meldingen, foreslås mottakerne, og fornavnet til den valgte settes inn. Enter eller Tab velger det uthevede navnet."
@@ -2270,6 +2396,10 @@
         "to": "Legg til i Til",
         "cc": "Legg til i Kopi",
         "off": "Bare foreslå mottakere"
+      },
+      "shared_sent_recipients": {
+        "label": "Foreslå mottakere fra delte postbokser",
+        "description": "Når du sender fra adressen til en delt postboks, foreslås også personene postboksen har skrevet til. Når du logger på, leses de nyeste meldingene i Sendt-mappen i hver delte postboks."
       },
       "hide_inline_image_attachments": {
         "label": "Skjul innebygde bilder i vedleggslisten",
@@ -2285,6 +2415,16 @@
         "off": "Av",
         "seconds": "{seconds} sekunder",
         "unsupported": "Denne kontoen støtter ikke forsinket sending. Innstillingen lagres likevel for andre kontoer."
+      },
+      "mark_read_on_reply": {
+        "label": "Merk som lest når jeg svarer eller videresender",
+        "description": "En melding du svarer på eller videresender, merkes som lest, også når meldinger aldri merkes som lest ved åpning."
+      },
+      "message_double_click": {
+        "label": "Dobbeltklikk på en melding",
+        "description": "Hva et dobbeltklikk på en melding i listen gjør.",
+        "reading_pane": "Åpne i leseruten",
+        "new_window": "Åpne i et nytt vindu"
       },
       "return_to_list_after_action": {
         "label": "Gå tilbake til listen etter sletting, arkivering, flytting eller merking som ulest",
@@ -2447,6 +2587,9 @@
         "count": "{count, plural, one {# adresse} other {# adresser}}",
         "empty": "Ingen maskerte adresser ennå.",
         "website": "Nettsted (valgfritt)",
+        "domain": "Domene",
+        "domain_default": "Standarddomene",
+        "domain_not_allowed": "Serveren tillater ikke maskerte adresser på dette domenet for kontoen din. Velg et annet domene.",
         "description": "Beskrivelse (valgfritt)",
         "no_website": "Ikke angitt",
         "enabled": "Aktivert",
@@ -2569,6 +2712,7 @@
         "enable_tooltip": "Aktiver kryptering med denne nøkkelen",
         "configure_title": "Aktiver kryptering med denne nøkkelen",
         "enable_button": "Aktiver",
+        "in_use": "I bruk",
         "disable_tooltip": "Deaktiver kryptering",
         "disable_title": "Slå av kryptering av lagrede data?",
         "disable_message": "Ny e-post lagres heretter uten kryptering.",
@@ -2782,7 +2926,16 @@
       "error_delete": "Kunne ikke slette mappen",
       "error_delete_has_children": "Kan ikke slette mappen: den inneholder fortsatt undermapper. Slett eller flytt dem først.",
       "error_delete_has_email": "Kan ikke slette mappen: den inneholder fortsatt e-poster. Flytt eller slett dem først.",
-      "error_role": "Kunne ikke oppdatere mapperollen"
+      "error_role": "Kunne ikke oppdatere mapperollen",
+      "hide_unsubscribed": {
+        "label": "Skjul mapper du ikke abonnerer på",
+        "description": "Mapper du avslutter abonnementet på her eller i en annen app, som Thunderbird, forsvinner fra sidepanelet. E-posten deres blir liggende på serveren."
+      },
+      "show_folder": "Vis i sidepanelet",
+      "hide_folder": "Skjul fra sidepanelet",
+      "show_folder_named": "Vis {name} i sidepanelet",
+      "hide_folder_named": "Skjul {name} fra sidepanelet",
+      "error_subscription": "Kunne ikke vise eller skjule mappen."
     },
     "advanced": {
       "debug_mode": {
@@ -2811,7 +2964,9 @@
       },
       "settings_sync": {
         "label": "Synkronisering av innstillinger",
-        "description": "Synkroniser innstillingene dine på tvers av nettlesere og enheter"
+        "description": "Synkroniser innstillingene dine på tvers av nettlesere og enheter",
+        "replaced": "{count, plural, one {# innstilling i denne nettleseren følger} other {# innstillinger i denne nettleseren følger}} nå kontoen din.",
+        "keep_mine": "Bruk denne nettleserens"
       },
       "sender_favicons": {
         "label": "Nettstedsikoner for avsendere",
@@ -2996,16 +3151,12 @@
       "loading": "Laster inn filtre...",
       "not_supported": "E-postserveren din støtter ikke e-postfiltre.",
       "rule_name": "Regelnavn",
-      "rule_name_placeholder": "f.eks. sorter nyhetsbrev",
       "match_all": "Alle vilkår må samsvare",
       "match_any": "Minst ett vilkår må samsvare",
       "conditions": "Vilkår",
       "add_condition": "Legg til vilkår",
       "actions": "Handlinger",
-      "add_action": "Legg til handling",
       "remove_condition": "Fjern betingelse",
-      "remove_action": "Fjern handling",
-      "stop_processing": "Ikke bruk senere regler",
       "include_spam": "Flytt også meldinger som er merket som søppelpost",
       "attachment_type_placeholder": "f.eks. pdf, doc, jpg",
       "value_placeholder_multi": "Verdi (skill flere verdier med komma)",
@@ -3015,6 +3166,7 @@
         "from": "Fra",
         "to": "Til",
         "cc": "Kopi",
+        "delivered_to": "Levert til",
         "subject": "Emne",
         "header": "Egendefinert meldingshode",
         "size": "Størrelse",
@@ -3064,7 +3216,6 @@
       "condition_value": "Verdi for betingelsen",
       "header_placeholder": "f.eks. X-Mailing-List",
       "size_bytes": "Størrelse i byte",
-      "size_placeholder": "f.eks. 1000000",
       "system_managed": "Regel som styres av systemet",
       "opaque_warning": "Dette skriptet ble redigert utenfor den visuelle regelbyggeren. Bare redigering av rå Sieve-kode er tilgjengelig.",
       "open_sieve_editor": "Åpne redigereren for Sieve-kode",
@@ -3087,7 +3238,6 @@
       "reset_warning": "Dette forkaster det gjeldende skriptet og lar deg begynne på nytt.",
       "reset_title": "Tilbakestille til den visuelle redigereren?",
       "confirm_reset": "Tilbakestill",
-      "validation_empty_name": "Regelnavn må fylles ut",
       "validation_empty_conditions": "Minst ett vilkår må ha en verdi",
       "validation_empty_actions": "Du må legge til minst én handling",
       "validation_action_folder": "Velg en mappe for denne handlingen",
@@ -3121,6 +3271,8 @@
       },
       "origin_external": "Ekstern",
       "managed_by_tooltip": "Denne regelen administreres av {source}. Rediger den der, eller bruk redigereren for rå Sieve-kode.",
+      "server_rules": "Serverregler",
+      "server_rules_description": "E-postleverandøren din har lagt dem til. De kjører før filtrene dine og kan ikke endres her.",
       "quick_rule_names": {
         "move_sender": "Flytt fra {sender} til {folder}",
         "move_domain": "Flytt fra @{domain} til {folder}",
@@ -3138,8 +3290,6 @@
       "suggest_cc": "Kopi {address}",
       "suggest_list": "List-Id",
       "suggest_domain": "@{domain}",
-      "apply_existing": "Bruk også på meldinger som allerede ligger i denne mappen",
-      "apply_existing_unsupported": "Bare regler som sjekker avsender, mottakere, emne eller hoder, og som flytter, kopierer, merker som lest, stjernemerker eller setter etikett, kan brukes på eksisterende meldinger.",
       "period_title": "Datoperiode",
       "period_start": "Startdato",
       "period_end": "Sluttdato",
@@ -3148,13 +3298,46 @@
       "period_hint": "Gjelder meldinger som kommer i denne perioden. La et felt stå tomt for å holde den enden åpen.",
       "validation_period_empty": "Angi en start- eller sluttdato for perioden",
       "validation_period_invalid": "Angi en gyldig dato med klokkeslett for perioden, eller la feltet stå tomt",
-      "apply_existing_period": "En regel med periode virker bare på meldinger som kommer i perioden, og kan derfor ikke brukes på eksisterende meldinger.",
-      "apply_existing_in": "Bruk også på meldingene som allerede er i {folder}",
-      "apply_existing_count": "{count, plural, one {Bruk også på den # meldingen som allerede er i {folder}} other {Bruk også på de # meldingene som allerede er i {folder}}}",
-      "apply_existing_none": "Ingen meldinger i {folder} passer med regelen ennå.",
       "period_status_scheduled": "planlagt",
       "period_status_active": "aktiv",
-      "period_status_expired": "utløpt"
+      "period_status_expired": "utløpt",
+      "editor": {
+        "if": "Hvis",
+        "match_all": "hver",
+        "match_any": "én",
+        "of_conditions": "av disse betingelsene er oppfylt",
+        "match_type": "Hvilke betingelser som må være oppfylt",
+        "condition_number": "Betingelse {number}",
+        "comparison": "Sammenligning",
+        "size_unit": "Enhet",
+        "has_attachment": "Har vedlegg",
+        "attachment_type": "Vedlegg av typen",
+        "size_units": {
+          "bytes": "byte",
+          "kb": "KB",
+          "mb": "MB"
+        },
+        "continue_rules": "Bruk også andre regler",
+        "skip_rule": "Hopp over denne regelen",
+        "matching": "{count, plural, =0 {Ingen meldinger passer} one {# melding passer} other {# meldinger passer}}",
+        "matching_partial": "{count, plural, =0 {Ingen nyere meldinger passer} other {#+ meldinger passer}}",
+        "checking": "Ser etter meldinger som passer…",
+        "tags": "Etiketter",
+        "attachment_type_invalid": "Skriv inn en filtype, for eksempel pdf",
+        "action_conflict": "Forkast og Avvis kan ikke kombineres med Flytt, Kopier eller Behold, eller med hverandre",
+        "apply_to": "Bruk på",
+        "apply_new": "Bare ny e-post",
+        "apply_folder": "Ny e-post og {folder}",
+        "apply_folder_count": "Ny e-post og {folder} ({count})",
+        "apply_all": "Ny e-post og all e-post",
+        "apply_all_count": "Ny e-post og all e-post ({count})",
+        "applying": "Bruker «{name}»…",
+        "trash_title": "Flytte eksisterende e-post til papirkurven?",
+        "trash_confirm": "{count, plural, one {Dette flytter # eksisterende melding til papirkurven.} other {Dette flytter # eksisterende meldinger til papirkurven.}}",
+        "trash_confirm_partial": "{count, plural, =0 {Dette flytter alle eksisterende meldinger som regelen passer på, til papirkurven.} other {Dette flytter #+ eksisterende meldinger til papirkurven.}}",
+        "trash_button": "Lagre og flytt til papirkurven",
+        "delivered_to_new_only": "Denne regelen virker bare på ny e-post. Levert e-post tar ikke vare på adressen den ble levert til."
+      }
     },
     "templates": {
       "title": "E-postmaler",
@@ -3383,8 +3566,9 @@
       },
       "reading_width": {
         "label": "Lesebredde",
-        "description": "Holder linjene i meldinger på rundt 80 tegn, slik at øynene slipper å bevege seg så langt.",
+        "description": "Hindrer at meldinger strekker seg over brede skjermer, slik at øynene slipper å bevege seg så langt.",
         "full": "Full bredde",
+        "centered": "Midtstilt",
         "comfortable": "Rundt 80 tegn"
       },
       "reading_mask": {
@@ -3598,6 +3782,7 @@
       "text_size": "skriftstørrelse større tekst zoom forstørr",
       "vacation": "autosvar automatisk svar fraværende ferie ikke på kontoret autoreply",
       "two_factor": "2FA totrinns tofaktor MFA OTP autentiseringsapp engangskode",
+      "dsn": "DSN leveringsstatus leveringsrapport leveringskvittering",
       "encryption": "S/MIME smime PGP OpenPGP kryptering sertifikat",
       "password": "passord endre passord nytt passord",
       "offline": "frakoblet offline uten tilkobling uten internett last ned lagring synkroniser",
@@ -3952,15 +4137,19 @@
     "move_to_dialog": "Flytt til…",
     "go_to_folder": "Gå til {folder}",
     "copy_to_account": "Kopier til konto",
+    "copy_to": "Kopier til",
     "remove_from_folder": "Fjern fra denne mappen",
     "archive": "Arkiver",
     "delete": "Slett",
+    "delete_conversation": "Slett samtale",
+    "delete_conversation_forever": "Slett samtale for godt",
     "mark_as_spam": "Rapporter som søppelpost",
     "not_spam": "Ikke søppelpost",
     "tag": "Etikett",
     "items_selected": "Valgt: {count}",
     "forward_as_attachments": "Videresend som vedlegg",
     "edit_draft": "Rediger utkast",
+    "edit_as_new": "Rediger som ny",
     "cancel_scheduled_send": "Avbryt sending",
     "reschedule_send": "Planlegg på nytt",
     "cancel_and_edit": "Avbryt og rediger",
@@ -3975,6 +4164,9 @@
       "block": "{count, plural, one {Blokker avsender} other {Blokker # avsendere}}",
       "no_junk": "Denne kontoen har ingen søppelpostmappe",
       "create": "Lag regel…",
+      "add_sender_to_rule": "Legg {sender} til i en regel",
+      "sender_already_present": "Er allerede i denne regelen",
+      "no_rule_fits": "Ingen regler å legge til i",
       "manage": "Administrer regler",
       "senders_count": "{count, plural, one {# avsender} other {# avsendere}}",
       "cross_account": "Velg meldinger fra én konto",
@@ -3983,9 +4175,41 @@
       "load_failed": "Kunne ikke laste inn reglene",
       "none": "Ingen regler ennå",
       "new_mail_only": "Bare for nye meldinger",
+      "cannot_run": "Bare regler som flytter, kopierer, merker som lest, stjernemerker, setter etikett eller forkaster, kan brukes på eksisterende meldinger, og bare hvis de ikke sjekker meldingsteksten, «Levert til» eller et regulært uttrykk.",
       "running": "Kjører «{name}» på {folder}…"
     },
     "find_emails_from": "Finn e-poster fra {name}"
+  },
+  "team_assign": {
+    "dialog_title": "Tildel til",
+    "search_label": "Navn eller adresse",
+    "you": "Deg",
+    "people": "Personer",
+    "no_one_found": "Fant ingen.",
+    "cancel": "Avbryt",
+    "chip_me": "Meg",
+    "chip_assigned": "Tildelt",
+    "chip_more": "{name} +{count}",
+    "assigned_to": "Tildelt {name}",
+    "assigned_to_you": "Tildelt deg",
+    "assigned_unknown": "Tildelt et teammedlem",
+    "done": "Ferdig",
+    "marked_done": "Merket som ferdig",
+    "no_longer_assigned": "Ikke lenger tildelt",
+    "reopened": "Åpnet igjen",
+    "change_failed": "Kunne ikke endre meldingen. Prøv igjen.",
+    "assign_to_me": "Tildel meg",
+    "assign_to": "Tildel til…",
+    "unassign": "Fjern tildeling",
+    "mark_done": "Merk som ferdig",
+    "reopen": "Åpne igjen",
+    "unassign_me": "Fjern min tildeling",
+    "save": "Lagre",
+    "assignees_changed": "Tildeling endret",
+    "unassigned_person": "{name} er ikke lenger tildelt",
+    "add_assignee": "Tildel",
+    "remove_assignee": "Fjern tildeling til {name}",
+    "assignees_label": "Tildelt"
   },
   "menuMove": {
     "filter_placeholder": "Finn en mappe",
@@ -4010,6 +4234,8 @@
     "hide_shared_account": "Skjul fra sidepanelet",
     "move_shared_account_up": "Flytt opp",
     "move_shared_account_down": "Flytt ned",
+    "add_to_favorites": "Legg til i favoritter",
+    "remove_from_favorites": "Fjern fra favoritter",
     "mute_notifications": "Demp varsler",
     "unmute_notifications": "Slå på varsler",
     "mute_account_notifications": "Demp varsler for denne kontoen",
@@ -4019,6 +4245,8 @@
     "mark_all_confirm_message": "Vil du merke alle uleste meldinger på den personlige kontoen din som lest?",
     "empty_all_confirm_title": "Tøm papirkurv for alle kontoer",
     "empty_all_confirm_message": "Slette {count, plural, one {meldingen} other {alle # meldingene}} i papirkurven på alle kontoene dine for godt? Dette kan ikke angres.",
+    "empty_all_confirm_shared": "Dette gjelder også de delte kontoene {accounts}.",
+    "empty_all_confirm_kept": "Papirkurven i {accounts} blir som den er, fordi du ikke kan slette der.",
     "toast_emptied_all": "Papirkurv tømt på tvers av alle kontoer",
     "toast_error_empty_all_partial": "Papirkurv tømt, men noen kontoer mislyktes",
     "toast_error_empty_all": "Kunne ikke tømme papirkurven",
@@ -4047,7 +4275,8 @@
     "toast_error_delete_has_email": "Mappen er ikke tom. Tøm den først.",
     "delete_with_contents_title": "Mappen er ikke tom",
     "delete_with_contents_message": "Mappen «{name}» inneholder fortsatt {count, plural, one {1 melding} other {# meldinger}}. Slette mappen og alle meldingene i den? Dette kan ikke angres.",
-    "delete_with_contents_confirm": "Slett mappe og meldinger"
+    "delete_with_contents_confirm": "Slett mappe og meldinger",
+    "hide_folder": "Skjul fra sidepanelet"
   },
   "mail_p2_folders": {
     "all_folders": "Alle mapper",
@@ -4055,6 +4284,12 @@
     "empty_spam": "Tøm søppelpost",
     "empty_trash_confirm": "Slette {count, plural, one {meldingen} other {alle # meldingene}} i papirkurven for godt? Dette kan ikke angres.",
     "empty_spam_confirm": "Slette {count, plural, one {meldingen} other {alle # meldingene}} i søppelpost for godt? Dette kan ikke angres.",
+    "empty_folder": "Tøm mappe…",
+    "empty_folder_title": "Tømme {folder}?",
+    "empty_folder_confirm_trash": "Flytte {count, plural, one {meldingen} other {alle # meldingene}} i {folder} til papirkurven?",
+    "empty_folder_confirm_delete": "Slette {count, plural, one {meldingen} other {alle # meldingene}} i {folder} for godt? Dette kan ikke angres.",
+    "empty_folder_move": "Flytt til papirkurven",
+    "empty_folder_delete": "Slett for godt",
     "title_all_accounts": "{name} ({count}, {total} i alle kontoer)",
     "title_all_accounts_only": "{name} ({total} i alle kontoer)"
   },
@@ -4144,7 +4379,7 @@
     "return_to_list_follows_layout": "Inntil du endrer det, følger det oppsettet: av når listen og meldingen står side om side, ellers på."
   },
   "mail_p3_conv": {
-    "sidebar_account_switcher_description": "Vis kontobytteren over mappene, med Skriv under den. Slå av for å sette Skriv i stedet for den."
+    "sidebar_account_switcher_description": "Vis kontobytteren over mappene. Slå av for å bytte konto med avataren din i navigasjonsfeltet."
   },
   "mail_p2_conv": {
     "show_message": "Vis meldingen",
@@ -4289,6 +4524,10 @@
     "warning_attachment": "Nevner «{keyword}», men ingen fil er lagt ved",
     "warning_placeholders": "Plassholdertekst som mottakerne vil se:",
     "warning_proofreading": "Åpne stave- eller grammatikkfeil: {count}",
+    "warning_account": "Svar fra {sending}, men meldingen kom til {received}",
+    "account_warning_title": "Svare fra en annen konto?",
+    "account_warning_message": "Denne meldingen kom til {received}. Svaret sendes fra {sending}.",
+    "account_warning_back": "Bytt avsender",
     "empty_text_title": "Sende uten tekst?",
     "empty_text_message": "Denne meldingen har verken tekst eller vedlegg. Sende den likevel?",
     "scheduled_for": "Planlagt til {when}",
@@ -4375,7 +4614,11 @@
         "resource": "Ressurs",
         "location": "Sted",
         "other": "Annet"
-      }
+      },
+      "filter_label": "Vis",
+      "filter_all": "Alle",
+      "filter_people": "Personer",
+      "filter_groups": "Grupper"
     },
     "title": "Kontakter",
     "disabled_title": "Kontakter er slått av av administratoren",
@@ -4465,6 +4708,7 @@
       "languages": "Språk",
       "categories": "Kategorier",
       "related_contacts": "Tilknyttede kontakter",
+      "groups": "Grupper",
       "crypto_keys": "Krypteringsnøkler",
       "cert_issuer": "Utsteder",
       "cert_expires": "Utløper",
@@ -4515,6 +4759,8 @@
       "role_label": "Rolle",
       "language_label": "Språk",
       "related_default_label": "Tilknyttet",
+      "related_unknown": "Ukjent kontakt",
+      "related_remove": "Fjern fra tilknyttede kontakter",
       "more_actions": "Flere handlinger",
       "age_years": "{count, plural, one {1 år gammel} other {# år gammel}}",
       "years_since": "{count, plural, one {1 år} other {# år}}"
@@ -4560,6 +4806,9 @@
       "phone_pager": "Personsøker",
       "phone_video": "Video",
       "phone_text": "SMS",
+      "phone_custom": "Egendefinert…",
+      "phone_custom_label": "Egen type",
+      "phone_custom_placeholder": "f.eks. Bil",
       "organization": "Organisasjon",
       "organization_placeholder": "Selskapsnavn",
       "department": "Avdeling",
@@ -4890,9 +5139,31 @@
       "end_time": "Sluttid",
       "all_day_event": "Heldagshendelse",
       "calendar_select": "Kalender",
+      "show_as": "Vis som",
+      "show_as_busy": "Opptatt",
+      "show_as_free": "Ledig",
+      "shown_free": "Vises som ledig",
+      "visibility": "Synlighet",
+      "visibility_public": "Offentlig",
+      "visibility_private": "Privat",
+      "visibility_secret": "Skjult",
+      "visibility_hint_public": "De du deler kalenderen med, ser detaljene.",
+      "visibility_hint_private": "De du deler kalenderen med, ser bare tidspunktet.",
+      "visibility_hint_secret": "De du deler kalenderen med, ser ikke hendelsen, og tiden forblir ledig.",
+      "visibility_series": "Gjelder alle gjentakelser.",
+      "status": "Status",
+      "status_confirmed": "Bekreftet",
+      "status_tentative": "Foreløpig",
+      "status_cancelled": "Avlyst",
+      "color_calendar": "Bruk kalenderens farge",
+      "overlap": "Overlapper med {title} ({details})",
+      "overlap_plain": "Overlapper med {title}",
+      "overlap_more": "Og {count} til",
       "save": "Lagre",
       "cancel": "Avbryt",
-      "color": "Farge"
+      "color": "Farge",
+      "expand": "Utvid",
+      "restore_size": "Gjenopprett størrelse"
     },
     "participants": {
       "availability": {
@@ -4931,7 +5202,9 @@
       "you_attendee": "Du er deltaker",
       "no_participants": "Ingen deltakere",
       "limit_warning": "Mer enn {max, plural, one {# deltaker} other {# deltakere}}, arrangøren medregnet: serveren kan nekte å lagre denne hendelsen. En administrator kan øke grensen.",
-      "count": "{count, plural, one {# deltaker} other {# deltakere}}"
+      "count": "{count, plural, one {# deltaker} other {# deltakere}}",
+      "optional": "Valgfri",
+      "optional_role": "valgfri"
     },
     "recurrence": {
       "title": "Gjentakelse",
@@ -5009,6 +5282,16 @@
       "subscription_title": "Vil du fjerne abonnementet på kalenderen?",
       "confirm": "Slett"
     },
+    "attachments": {
+      "title": "Vedlegg",
+      "add": "Legg til fil",
+      "remove": "Fjern {name}",
+      "download": "Last ned {name}",
+      "unnamed": "Vedlegg",
+      "download_failed": "Vedlegget kunne ikke lastes ned.",
+      "upload_failed": "En fil kunne ikke lastes opp. Hendelsen ble ikke lagret.",
+      "too_large": "«{name}» er større enn serveren tillater ({max} per fil)"
+    },
     "alerts": {
       "title": "Påminnelser",
       "none": "Ingen påminnelser",
@@ -5046,6 +5329,10 @@
       "working_days": "Arbeidsdager",
       "title": "Kalenderinnstillinger",
       "default_view": "Kalenderen åpner i",
+      "default_event_length": "Standard varighet for hendelser",
+      "default_event_length_desc": "Hvor lenge en ny hendelse varer når du klikker på et klokkeslett i kalenderen eller oppretter en.",
+      "event_length_minutes": "{minutes} minutter",
+      "event_length_hours": "{hours, plural, one {# time} other {# timer}}",
       "week_starts_on": "Uken starter på",
       "time_format": "Tidsformat",
       "default_calendar": "Standardkalender",
@@ -5075,6 +5362,8 @@
       "enable_tasks_desc": "Vis en oppgavevisning i kalenderen for å administrere gjøremål",
       "show_tasks_on_calendar": "Vis oppgaver i kalenderen",
       "show_tasks_on_calendar_desc": "Vis oppgaver i måneds-, uke- og dagsvisningen",
+      "show_tasks_app": "Oppgaver som egen app",
+      "show_tasks_app_desc": "Oppgaver får sitt eget ikon i app-linjen i stedet for en visning i kalenderen",
       "hover_preview": "Forhåndsvis hendelser når du peker",
       "hover_preview_desc": "Vis et detaljvindu når du holder markøren over kalenderhendelser",
       "hover_preview_instant": "Øyeblikkelig",
@@ -5222,6 +5511,15 @@
       "title": "Administrer kalendere",
       "description": "Opprett, gi nytt navn og tilpass kalenderne dine. Høyreklikk på en kalender i sidefeltet for raskt å endre fargen.",
       "description_touch": "Opprett, gi nytt navn og tilpass kalenderne dine.",
+      "hide_unsubscribed": {
+        "label": "Skjul delte kalendere du ikke abonnerer på",
+        "description": "Kalendere andre deler med deg, vises i Kalender når du abonnerer på dem i listen nedenfor."
+      },
+      "subscribe": "Abonner",
+      "unsubscribe": "Avslutt abonnement",
+      "subscribe_named": "Abonner på {name}",
+      "unsubscribe_named": "Avslutt abonnementet på {name}",
+      "error_subscription": "Kunne ikke endre abonnementet",
       "name": "Navn",
       "name_placeholder": "Kalendernavn",
       "color": "Farge",
@@ -5346,6 +5644,8 @@
       "cancel": "Avbryt",
       "save": "Lagre",
       "quick_add_placeholder": "Legg til en oppgave...",
+      "add_subtask": "Legg til deloppgave…",
+      "subtask_of": "Deloppgave av {title}",
       "due_today": "I dag",
       "due_tomorrow": "I morgen",
       "overdue": "Forfalt"
@@ -5385,7 +5685,13 @@
       "results": "{count, plural, one {# hendelse funnet} other {# hendelser funnet}}"
     },
     "mini_has_events": "har hendelser",
-    "mini_week_number": "Uke {week}"
+    "mini_week_number": "Uke {week}",
+    "move_confirm_organizer_title": "Flytte «{title}» til {when}?",
+    "move_confirm_organizer_message": "Deltakerne får en oppdatering og blir bedt om å godta det nye tidspunktet.",
+    "move_confirm_organizer_confirm": "Flytt og varsle",
+    "move_confirm_attendee_title": "Flytte «{title}» bare i kalenderen din?",
+    "move_confirm_attendee_message": "Du er ikke arrangør. Møtet beholder tidspunktet sitt for arrangøren og de andre deltakerne, og arrangørens neste oppdatering overskriver endringen din.",
+    "move_confirm_attendee_confirm": "Flytt min kopi"
   },
   "ux_pim_calendar": {
     "task_lists": "Oppgavelister",
@@ -5412,7 +5718,12 @@
     "task_list_not_in_calendar": "{name} (oppgaveliste, vises ikke i kalenderen)",
     "copy_to_account": "Kopier til {address}",
     "copied_to_account": "Kopiert til {address}",
-    "delete_original": "Slett originalen"
+    "delete_original": "Slett originalen",
+    "copy_to_calendar": "Kopier til kalender…",
+    "copy_to_calendar_title": "Kopier til kalender",
+    "copy_to_calendar_hint": "Kopien er din egen hendelse. Endringer i originalen endrer den ikke.",
+    "copy_button": "Kopier",
+    "copied_to_calendar": "Kopiert til {calendar}"
   },
   "calendar_offline": {
     "split_needs_server": "Denne endringen krever tilkobling til serveren. Endre bare denne hendelsen for nå, eller prøv igjen når du er tilkoblet."
@@ -5479,7 +5790,33 @@
     "answer_for": "Svar for {name}",
     "no_write": "Du ser invitasjonene til {name}, men kan ikke svare for dem. Be om redigeringstilgang.",
     "also_invited": "Du er også invitert, og denne serveren kan ikke skille svaret ditt fra svaret til {name}. {name} må svare på denne selv.",
-    "answered_by": "Besvart av {who}"
+    "answered_by": "Besvart av {who}",
+    "organizer_owner": "{name} (sendt av deg)",
+    "organizer_me": "Deg"
+  },
+  "calendar_forward": {
+    "menu": "Videresend…",
+    "heading": "Videresendt invitasjon",
+    "when": "Når: {value}",
+    "where": "Hvor: {value}",
+    "organizer": "Arrangør: {value}",
+    "failed": "Invitasjonen kunne ikke videresendes.",
+    "add_replier": "Legg {name} til i møtet",
+    "not_invited": "{name} er ikke invitert til dette møtet. Noen har videresendt invitasjonen.",
+    "added": "Lagt til i møtet"
+  },
+  "calendar_invitations": {
+    "title": "Invitasjoner",
+    "from": "Fra {name}"
+  },
+  "event_from_mail": {
+    "menu": "Opprett hendelse…",
+    "link_line": "E-post: {link}"
+  },
+  "save_as_template": {
+    "read_failed": "Kunne ikke lese meldingen. Prøv igjen.",
+    "images_dropped": "{count, plural, one {Ett bilde kunne ikke lastes inn og ble utelatt.} other {# bilder kunne ikke lastes inn og ble utelatt.}}",
+    "too_large_to_sync": "Malen er større enn de 8 KB serveren lagrer per mal, så den blir bare liggende i denne nettleseren."
   },
   "free_busy_share": {
     "button": "Del min ledig/opptatt med {group}",
@@ -5590,7 +5927,25 @@
     "unknown_note": "Bulwark ser bare opptatte tider i kalendere som er delt med deg. For disse personene kan den ikke skille ledig fra ikke delt.",
     "directory_off": "Bulwark kan ikke slå opp personer på denne serveren. Administratoren kan slå på katalogspørringer i Stalwart.",
     "not_looked_up": "Adressen kunne ikke slås opp",
-    "found": "Ledige tidspunkter funnet: {count}"
+    "found": "Ledige tidspunkter funnet: {count}",
+    "optional_ignored": "Opptatte tider for valgfrie deltakere telles ikke med."
+  },
+  "scheduling_assistant": {
+    "open": "Tilgjengelighet…",
+    "title": "Tilgjengelighet",
+    "description": "Klikk i rutenettet eller dra hendelsen for å flytte den. Dra i slutten for å endre varigheten.",
+    "previous_day": "Forrige dag",
+    "next_day": "Neste dag",
+    "you": "Deg",
+    "everyone": "Alle deltakere",
+    "optional": "Valgfri",
+    "event": "Hendelse: {time}",
+    "keyboard_hint": "Piltastene flytter hendelsen 15 minutter. Med Shift endrer de varigheten.",
+    "use_time": "Bruk dette tidspunktet",
+    "loading": "Henter opptatte tider…",
+    "outside_hours": "Utenfor arbeidstiden",
+    "everyone_free": "Alle ledige",
+    "not_checked": "Ukjent"
   },
   "share_notifications": {
     "someone": "Noen",
@@ -5714,7 +6069,27 @@
       "calendar": "Kalender",
       "addressBook": "Adressebok",
       "file": "Fil"
-    }
+    },
+    "shared_items": "Det du deler",
+    "stop_sharing": "Slutt å dele {item} med {name}",
+    "stop_sharing_title": "Slutte å dele {item} med {name}?",
+    "stop_sharing_message": "{name} mister tilgangen til {item}. Alt annet du deler med dem, blir værende.",
+    "stop_sharing_confirm": "Slutt å dele",
+    "stopped_sharing": "{name} har ikke lenger tilgang til {item}",
+    "stop_sharing_failed": "Kunne ikke slutte å dele {item}"
+  },
+  "saved_searches": {
+    "title": "Lagrede søk",
+    "save": "Lagre søk",
+    "update": "Oppdater lagret søk",
+    "name": "Navn på søket",
+    "rename": "Gi lagret søk nytt navn",
+    "rename_item": "Gi nytt navn…",
+    "delete": "Slett lagret søk",
+    "confirm_delete": "Vil du slette det lagrede søket «{name}»?",
+    "actions": "Handlinger for {name}",
+    "plugin_filter": "Fjern programtilleggets filter for å lagre dette søket.",
+    "account_scope": "Åpne en mappe i den aktive e-postkontoen for å lagre et søk."
   },
   "advanced_search": {
     "title": "Avansert søk",
@@ -5761,6 +6136,7 @@
     "search": "Søk",
     "not_starred": "Uten stjerne",
     "no_attachment": "Uten vedlegg",
+    "no_tags": "Uten etiketter",
     "any_time": "Når som helst",
     "past_week": "Siste uke",
     "past_month": "Siste måned",
@@ -5884,6 +6260,11 @@
     "zipping": "Forbereder {name}",
     "download_canceled": "Nedlasting avbrutt",
     "zip_error": "Kunne ikke laste ned {name}",
+    "download_to_folder": "Last ned til en mappe…",
+    "downloading_to_folder": "Laster ned til {folder}",
+    "downloaded_to_folder": "{count, plural, one {Lagret # fil i {folder}.} other {Lagret # filer i {folder}.}}",
+    "downloaded_to_folder_partial": "Lagret {saved} av {total} filer i {folder}.",
+    "download_to_folder_failed": "Kunne ikke lagre filene i {folder}.",
     "not_available": "Fillagring er ikke tilgjengelig på denne serveren",
     "cancel": "Avbryt",
     "create": "Opprett",
@@ -6642,6 +7023,10 @@
     "malformed_body": "Den ber om {label}, men parameteren {param} mangler eller er ugyldig. Ingenting ble åpnet.",
     "open_app": "Åpne {name}"
   },
+  "link_gate": {
+    "checking": "Sjekker lenken…",
+    "not_opened": "Denne lenken ble ikke åpnet. Du kan lukke denne fanen."
+  },
   "plugins": {
     "oauth_callback": {
       "completing": "Fullfører autorisering…",
@@ -6981,6 +7366,10 @@
         "title": "Videresende e-posten din",
         "body": "Videresende meldinger fra kontoen din med vedlegg, uten å åpne redigeringsvinduet. Du blir spurt før første videresending til hver adresse."
       },
+      "ui_notices": {
+        "title": "Vise egne varselpaneler",
+        "body": "Vise et eget lite panel nederst på skjermen, der appens meldinger vises, for eksempel ved en innkommende samtale. Det blokkerer ikke siden, du kan skrive videre og lukke det. Hvert varsel navngir programtillegget."
+      },
       "ui_notifications": {
         "title": "Vise varsler",
         "body": "Vise varsler på enheten din, eller i appen hvis du ikke har tillatt dem. Hvert varsel viser navnet på tillegget. Tillegget ser også meldingene appen viser deg."
@@ -7036,6 +7425,20 @@
       "intro_password": "{name} vil bruke kontoen din hos {label}. {appName} lagrer passordet på sin server og sender det bare til {host}. Tillegget ser det aldri.",
       "intro_password_any": "{name} vil bruke kontoen din hos {label}. {appName} lagrer passordet på sin server og sender det bare til serveren du skriver inn her. Tillegget ser det aldri.",
       "intro_signin": "{name} vil logge på kontoen din hos {label}. Skriv inn serveren her, og logg deretter på via serverens egen side. {appName} lagrer tilgangen det får, på sin server; tillegget ser den aldri.",
+      "intro_app_password": "{name} vil bruke kontoen din {account}. {appName} oppretter app-passordet «{description}» for dette på e-postserveren din og lagrer det på sin egen server; utvidelsen ser det aldri. Du kan slette det når som helst under Innstillinger → Sikkerhet.",
+      "rights_heading": "App-passordet kan bare:",
+      "right_mail_read": "lese e-posten din",
+      "right_mail_change": "lese og endre e-posten din",
+      "right_filters": "sette opp e-postfiltre, som kan videresende e-posten din",
+      "right_send": "sende e-post i ditt navn",
+      "right_calendars_read": "lese kalenderne dine",
+      "right_calendars_change": "lese og endre kalenderne dine",
+      "right_contacts_read": "lese kontaktene dine",
+      "right_contacts_change": "lese og endre kontaktene dine",
+      "right_files_read": "lese filene dine",
+      "right_files_change": "lese og endre filene dine",
+      "right_directory": "slå opp personer og når de er ledige",
+      "right_other": "i tillegg: {names}",
       "server": "Serveradresse",
       "server_hint": "cloud.example.com",
       "username": "Brukernavn",
@@ -7118,6 +7521,12 @@
     "message_list": "Meldingsliste",
     "reading_pane": "Leserute",
     "name_unread": "{name}, {count} uleste",
+    "name_count": "{name}, {count}",
+    "app_signed_out": "Logget ut av {name}",
+    "app_offline": "Ingen forbindelse til {name}",
+    "app_unknown": "Antall fra {name} ukjent",
+    "app_silent": "Ikke svar fra {name}",
+    "app_sign_in": "Logg inn i en ny fane",
     "expand_folder": "Utvid {name}",
     "collapse_folder": "Skjul {name}",
     "resize_sidebar": "Endre størrelse på sidepanelet",
@@ -7181,6 +7590,7 @@
     "close": "Lukk",
     "unread": "Ulest",
     "unread_count": "{count} uleste",
+    "dismiss": "Avvis",
     "level_error": "Feil",
     "level_warning": "Advarsel"
   },
@@ -7312,6 +7722,10 @@
     "action_mark_read": "Merk som lest",
     "action_reply": "Svar",
     "reply_placeholder": "Skriv et svar"
+  },
+  "team_push": {
+    "mentioned_you": "{name} nevnte deg i «{subject}»",
+    "mentioned_hidden": "Du ble nevnt i en teampostkasse"
   },
   "structured_mail_calendar": {
     "add_to_calendar": "Legg til i kalenderen",
@@ -7699,14 +8113,20 @@
       "added": "Adressen er lagt til.",
       "saved": "Adressen er lagret.",
       "deleted": "Adressen er slettet.",
-      "delete_title": "Vil du slette denne adressen?"
+      "delete_title": "Vil du slette denne adressen?",
+      "offer_new_mail": "Tilby for ny e-post. Av: brukes bare til å svare på e-post sendt til denne adressen.",
+      "offer_new_mail_named": "Tilby {address} for ny e-post"
     },
     "signatures": {
       "title": "Signaturer",
-      "description": "Legges til på slutten av meldingene du skriver. Hver adresse har sin egen.",
+      "description": "Legges til på slutten av meldingene du skriver. Hver adresse har sin egen eller bruker signaturen til en annen adresse.",
       "saved": "Signaturen er lagret.",
       "error": "Signaturen kunne ikke lagres. Prøv igjen.",
-      "no_addresses": "Det finnes ingen adresse å sende fra ennå."
+      "no_addresses": "Det finnes ingen adresse å sende fra ennå.",
+      "use_label": "Signatur",
+      "own": "Sin egen signatur",
+      "same_as": "Samme som {address}",
+      "shared_note": "Bruker signaturen til {address}. Rediger den der."
     },
     "search": {
       "addresses": "identitet identiteter alias avsender avsenderadresse fra-adresse identity sender",

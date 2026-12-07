@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ComponentType, type DragEvent } from "react";
+import { shortcutKey } from "@/lib/keyboard";
 import { useTranslations } from "next-intl";
-import { NavigationRail } from "@/components/layout/navigation-rail";
+import { NavigationRail, type RailItemId } from "@/components/layout/navigation-rail";
 import { KeyboardShortcutsModal } from "@/components/keyboard-shortcuts-modal";
 import { SidebarAppsModal } from "@/components/layout/sidebar-apps-modal";
 import { InlineAppView } from "@/components/layout/inline-app-view";
@@ -24,12 +25,11 @@ import { useGlobalSearchStore } from "@/stores/global-search-store";
 import { ProTabBar } from "@/components/pro/pro-tab-bar";
 import { droppedEmailTabs, droppedFolderTab, emailTabPath, mailTabPath } from "@/components/pro/pro-tab-address";
 import { tabLogin } from "@/components/pro/pro-tab-login";
+import { EMAIL_SOURCES_DRAG_MIME, parseEmailSourcesPayload, type EmailDragSource } from "@/lib/email-drag-payload";
 import {
   PRO_TAB_DRAG_MIME,
-  EMAIL_IDS_DRAG_MIME,
   MAILBOX_DRAG_MIME,
   dragKindFromTypes,
-  parseEmailIdsPayload,
   parseMailboxDragPayload,
   resolveBodyDropTarget,
   type BodyDropTarget,
@@ -58,9 +58,15 @@ const DESKTOP_MIN_WIDTH = PHONE_BELOW;
 // Each surface renders the same component the standard routes do. Deep links
 // reach them through the handoff ProInterfaceRedirect parks (#733), not as
 // props - Pro tabs have no route of their own.
+// The Tasks app is the calendar's task surface (#1698).
+function TasksApp() {
+  return <CalendarApp surface="tasks" />;
+}
+
 const APP_TAB_COMPONENTS: Partial<Record<ProTabKind, ComponentType>> = {
   mail: MailApp,
   calendar: CalendarApp,
+  tasks: TasksApp,
   contacts: ContactsApp,
   files: FilesApp,
   settings: SettingsApp,
@@ -90,14 +96,13 @@ function renderTabBody(tab: ProTab): React.ReactNode {
  * select-all drag can't explode the tab strip.
  */
 function openDroppedEmails(
-  emailIds: string[],
+  sources: EmailDragSource[],
   pane: ProPaneId,
   side: ProSplitSide | undefined,
   fallbackTitle: string,
 ) {
   const { setSplitSide, openEmailTab } = useProTabStore.getState();
-  // Each with the login and account its row was listed from (droppedEmailTabs).
-  const targets = droppedEmailTabs(emailIds, fallbackTitle).slice(0, 10);
+  const targets = droppedEmailTabs(sources, fallbackTitle).slice(0, 10);
   if (targets.length === 0) return;
   if (side) setSplitSide(side);
   const reuseReader = targets.length === 1;
@@ -196,7 +201,6 @@ export default function ProHome() {
   const {
     showAppsModal,
     inlineApp,
-    loadedApps,
     handleManageApps,
     handleInlineApp,
     closeInlineApp,
@@ -258,7 +262,7 @@ export default function ProHome() {
       const { tabs: allTabs, focusedPaneId: pane, activeTabId, activeSplitTabId } = useProTabStore.getState();
       const focusedId = pane === 'split' ? activeSplitTabId : activeTabId;
       const kind = allTabs.find((tab) => tab.id === focusedId)?.kind;
-      const surface = kind === 'calendar' || kind === 'contacts' || kind === 'files' || kind === 'settings'
+      const surface = kind === 'calendar' || kind === 'tasks' || kind === 'contacts' || kind === 'files' || kind === 'settings'
         ? `/${kind}`
         : '/';
       if (!proInterface) {
@@ -334,15 +338,15 @@ export default function ProHome() {
   useDeepLinkUrl(reflectedPath);
 
   // Global search shortcuts: Ctrl/⌘+K toggles the palette, Ctrl+Shift+F
-  // opens it (features doc §"Focus global search"). Window-level and keyed on
-  // event.code so they fire from inside inputs and on non-Latin layouts.
+  // opens it (features doc §"Focus global search"). Window-level so they fire
+  // from inside inputs; shortcutKey keeps them on non-Latin layouts.
   useEffect(() => {
     const onSearchShortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      if (event.code === 'KeyK' && !event.shiftKey) {
+      if (shortcutKey(event) === 'k' && !event.shiftKey) {
         event.preventDefault();
         useGlobalSearchStore.getState().togglePalette();
-      } else if (event.code === 'KeyF' && event.shiftKey) {
+      } else if (shortcutKey(event) === 'f' && event.shiftKey) {
         event.preventDefault();
         useGlobalSearchStore.getState().openPalette();
       }
@@ -357,14 +361,14 @@ export default function ProHome() {
   const loadingTitle = t('common.loading');
   useEffect(() => onOpenEmail(proEmailTabOpener(loadingTitle)), [loadingTitle]);
 
-  const handleRailNavigate = (itemId: 'mail' | 'calendar' | 'contacts' | 'files' | 'settings') => {
+  const handleRailNavigate = (itemId: RailItemId) => {
     openTab(itemId);
     return true;
   };
 
-  const railActiveItemId: 'mail' | 'calendar' | 'contacts' | 'files' | 'settings' | null =
+  const railActiveItemId: RailItemId | null =
     focusedActiveTab && (
-      focusedActiveTab.kind === 'mail' || focusedActiveTab.kind === 'calendar'
+      focusedActiveTab.kind === 'mail' || focusedActiveTab.kind === 'calendar' || focusedActiveTab.kind === 'tasks'
       || focusedActiveTab.kind === 'contacts' || focusedActiveTab.kind === 'files'
       || focusedActiveTab.kind === 'settings'
     ) ? focusedActiveTab.kind : null;
@@ -457,12 +461,12 @@ export default function ProHome() {
       return;
     }
 
-    const ids = parseEmailIdsPayload(e.dataTransfer.getData(EMAIL_IDS_DRAG_MIME));
-    if (ids.length === 0) return;
+    const sources = parseEmailSourcesPayload(e.dataTransfer.getData(EMAIL_SOURCES_DRAG_MIME));
+    if (sources.length === 0) return;
     if (target.type === 'create-split') {
-      openDroppedEmails(ids, 'split', target.side, emailFallbackTitle);
+      openDroppedEmails(sources, 'split', target.side, emailFallbackTitle);
     } else {
-      openDroppedEmails(ids, target.pane, undefined, emailFallbackTitle);
+      openDroppedEmails(sources, target.pane, undefined, emailFallbackTitle);
     }
   };
 
@@ -515,7 +519,7 @@ export default function ProHome() {
         onActivate={setActiveTab}
         onClose={requestCloseTab}
         onDragStateChange={(dragging, tabId) => setDraggedTabId(dragging ? tabId : null)}
-        onEmailDrop={(ids) => openDroppedEmails(ids, paneId, undefined, emailFallbackTitle)}
+        onEmailDrop={(sources) => openDroppedEmails(sources, paneId, undefined, emailFallbackTitle)}
         onFolderDrop={(payload) => openDroppedFolder(payload, paneId, undefined)}
       />
       <Pane
@@ -573,8 +577,7 @@ export default function ProHome() {
 
           {inlineApp && (
             <InlineAppView
-              apps={loadedApps}
-              activeAppId={inlineApp.id}
+              app={inlineApp}
               onClose={closeInlineApp}
               className="flex-1"
             />

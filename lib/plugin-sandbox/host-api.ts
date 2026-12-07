@@ -4,7 +4,8 @@
 
 import type { AppInfoView, InstalledPlugin, Permission } from '../plugin-types';
 import { labelRawSend } from '@/lib/outgoing/classification-raw';
-import { completesComposeTakeover } from '@/lib/outgoing/compose-takeover';
+import { completesComposeTakeover, composeTakeoverOptions } from '@/lib/outgoing/compose-takeover';
+import { takeoverSubmission, withTakeoverHeaders } from '@/lib/outgoing/takeover-headers';
 import { getOutboxHooks } from '@/lib/offline/outbox-hooks';
 import { fetchConfig } from '@/hooks/use-config';
 import { IS_LITE } from '../lite';
@@ -13,19 +14,21 @@ import '../device-policy';
 import { doAppGetSettings, doAppSearchSettings } from './host-api-app';
 import { mayOfferSlot, pluginHasPermission } from './permissions';
 import { doGetCheckText, doRecheck, doRegisterChecker, doSetAnnotations, doUnregisterChecker, doUpdateChecker } from './host-api-checker';
+import { closeEventStream, openEventStream, OUTSIDE_OFF_MESSAGE, type EventStreamSink } from './event-streams';
 import { proxyAccounts, proxyCancel, proxyConnect, proxyDisconnect, proxyFetch, type StreamSink } from './proxy-client';
 import { checkActions, isActionSurface, setPluginActions } from './actions';
 import { checkDayLabels, setDayLabels } from './day-labels';
 import { registerPrintTheme, unregisterPrintTheme } from './print-themes';
 import { refreshRowBadges } from './row-badges';
 import { checkListFilters, setPluginListFilters } from './list-filters';
-import { checkPages, setPluginPages } from './pages';
+import { checkPages, setPluginPageBadge, setPluginPages } from './pages';
 import { dismissPluginToast, showPluginProgressToast, showPluginToast } from './host-api-toasts';
 import { useAuthStore } from '@/stores/auth-store';
 import { useAccountStore } from '@/stores/account-store';
 import { returnToOwnAccount } from '@/lib/impersonation/return-client';
 import { isPopoutWindow } from '@/lib/popout/window-role';
 import { claimLegacyPluginStorage, pluginStoragePrefix } from './storage-scope';
+import { isSyncedStorageKey, stampSyncedStorage, stampSyncedStorageRemoved } from './synced-prefs';
 import { useIdentityStore } from '@/stores/identity-store';
 import { resolveEmailBlobContext, useEmailStore } from '@/stores/email-store';
 import { keywordPointer } from '../jmap/patch-pointer';
@@ -48,9 +51,9 @@ import { isServerSetKeyword } from '../jmap/server-keywords';
 import { suggestKeywordColor } from '../keyword-discovery';
 import { isValidKeywordDefinitionId, MAX_KEYWORD_LABEL_LENGTH } from '../keyword-nesting';
 import { emailKeyFor } from '../thread-utils';
-import { DEFAULT_SEARCH_FILTERS, isFilterEmpty, normalizePluginFilter } from '../jmap/search-utils';
+import { DEFAULT_SEARCH_FILTERS, isFilterEmpty, normalizePluginFilter, type PluginListedEmail } from '../jmap/search-utils';
 import { awaitDialog, awaitPrompt, awaitCustomDialog, type PromptField } from './host-dialog';
-import { triggerAnchor } from './dialog-anchor';
+import { frameAnchor, rectAnchor, triggerAnchor, type AnchorRect } from './dialog-anchor';
 import { fileStorage } from '../plugin-storage';
 import { generateUUID } from '../utils';
 import { AddressBook, ContactCard, Email, Identity } from '../jmap/types';
@@ -67,7 +70,7 @@ import {
 import {
   doEmailArchive, doEmailGet, doEmailGetAttachment, doEmailGetRaw, doEmailList, doEmailMove, doEmailSearch, doMailboxesList,
 } from './host-api-mail';
-import { MAX_PLUGIN_FETCH_BYTES, readFileName, readMediaType, sessionClient } from './host-api-input';
+import { MAX_PLUGIN_FETCH_BYTES, readFileName, readId, readMediaType, readObject, sessionClient } from './host-api-input';
 import { doComposeOpen, doComposeReply, doDraftsCreate } from './host-api-compose';
 import { doEmailForward } from './host-api-forward';
 import { doUiPrint } from './host-api-print';
@@ -76,6 +79,7 @@ import { doNotificationsShow } from './host-api-notify';
 import { doAccountDataGet, doAccountDataSet, doUserFindPeople, doUserGetMailAccounts, doUserGetSelf } from './host-api-account';
 import { setSectionTitle } from './section-titles';
 import { setSidePanel } from './side-panels';
+import { closeNotice, showNotice } from './notices';
 import { requestPanel } from './panel-requests';
 import { requestPageNavigation } from './page-navigation';
 import { requestCalendarView } from './calendar-navigation';
@@ -84,7 +88,8 @@ import { requestOpenEmail } from './open-email';
 import { doComposerAttach, doComposerGetBody, doComposerGetSelection, doComposerGetSnapshot, doComposerReadAttachment, doComposerReplaceBody, doComposerReplaceSelection, doComposerSetSubject } from './host-api-composer';
 import { wkdAllowed } from '../outgoing-hosts';
 import { noThirdPartyTraffic } from '../third-party-mode';
-import { openExternalLink } from '../plugin-hook-result';
+import { linkCheckActive, normaliseLinkHref, resolveExternalLink } from '../plugin-hook-result';
+import { openCheckedLink } from '../sidebar-app-links';
 import { ASSISTANT_PERMS, NOT_MINE, dispatchAssistant } from './assistant';
 import { KEYSTORE_METHODS, KEYSTORE_PERMS, doKeystoreCall } from './host-api-keystore';
 
@@ -145,6 +150,8 @@ export const PERM_PER_METHOD: Readonly<Record<string, Permission | null>> = {
   // http
   'http.post': 'http:post',
   'http.fetch': 'http:fetch',
+  'http.openEventStream': 'http:fetch',
+  'http.closeEventStream': 'http:fetch',
   // jmap (privileged-tier only; see PRIVILEGED_ONLY_METHODS)
   'jmap.fetchBlob': 'email:blob-read',
   'jmap.uploadBlob': 'email:blob-write',
@@ -220,6 +227,10 @@ export const PERM_PER_METHOD: Readonly<Record<string, Permission | null>> = {
   'ui.alert': null,
   'ui.prompt': null,
   'ui.openDialog': null,
+  // One of the plugin's frames in the toasts' stack, without taking the
+  // focus; at most a few at a time.
+  'ui.showNotice': 'ui:notices',
+  'ui.closeNotice': 'ui:notices',
   'ui.rerenderEmail': null,
   'ui.rerenderFetchedEmails': null,
   'ui.openExternalUrl': null,
@@ -260,6 +271,7 @@ export const PERM_PER_METHOD: Readonly<Record<string, Permission | null>> = {
   // which messages the list shows.
   'search.run': 'email:read',
   'search.clear': 'email:read',
+  'search.showMessages': 'email:read',
   // OAuth with a third party: a state value bound to this plugin, and the
   // redirect URI the provider sends the user back to.
   'oauth.createState': 'http:fetch',
@@ -282,6 +294,8 @@ export const PERM_PER_METHOD: Readonly<Record<string, Permission | null>> = {
   'ui.registerPrintTheme': null,
   'ui.unregisterPrintTheme': null,
   'ui.setPages': 'ui:app-page',
+  // The count on one of the plugin's own pages.
+  'ui.setPageBadge': 'ui:app-page',
   // Move the tab to one of the plugin's own pages (never anywhere else).
   'ui.openPage': 'ui:app-page',
   // A view of the calendar; the view's own permission is checked per call
@@ -424,11 +438,18 @@ function storageGet(pluginId: string, key: string): unknown {
  */
 export const PLUGIN_STORAGE_QUOTA_BYTES = 1024 * 1024;
 
-function storageSet(pluginId: string, key: string, value: unknown): void {
+/**
+ * `{ sync: true }` keeps the key in the account's synced settings (#1327):
+ * the value reaches every browser of the account, and later sets and removes
+ * of the key follow it there. Up to 16 KB per plugin.
+ */
+function storageSet(pluginId: string, key: string, value: unknown, options?: unknown): void {
   if (typeof window === 'undefined') return;
   if (typeof key !== 'string' || key.length === 0 || key.length > 256) {
     throw new Error('storage.set: key must be a string of 1-256 characters');
   }
+  const sync = readObject(options, 'storage.set', 'options', ['sync'], true).sync;
+  if (sync !== undefined && typeof sync !== 'boolean') throw new Error('storage.set: sync must be true or false');
   const prefix = storagePrefix(pluginId);
   const serialized = JSON.stringify(value);
   if (serialized === undefined) throw new Error('storage.set: value is not JSON-serialisable');
@@ -442,10 +463,17 @@ function storageSet(pluginId: string, key: string, value: unknown): void {
   if (used + prefix.length + key.length + serialized.length > PLUGIN_STORAGE_QUOTA_BYTES) {
     throw new Error(`Plugin storage is full (${Math.round(PLUGIN_STORAGE_QUOTA_BYTES / 1024)} KB per account)`);
   }
+  const accountId = useAccountStore.getState().activeAccountId;
+  // Signed out there is no account to sync with.
+  if (accountId && (sync === true || isSyncedStorageKey(pluginId, accountId, key))) {
+    stampSyncedStorage(pluginId, accountId, key, serialized, window.localStorage.getItem(prefix + key));
+  }
   window.localStorage.setItem(prefix + key, serialized);
 }
 function storageRemove(pluginId: string, key: string): void {
   if (typeof window === 'undefined') return;
+  const accountId = useAccountStore.getState().activeAccountId;
+  if (accountId && typeof key === 'string') stampSyncedStorageRemoved(pluginId, accountId, key);
   window.localStorage.removeItem(storagePrefix(pluginId) + key);
 }
 function storageKeys(pluginId: string): string[] {
@@ -544,6 +572,13 @@ function isApiPostPathAllowed(path: string, allowlist: readonly string[]): boole
  * WebDAV, CalDAV), change sign-in, admin or plugin state, or belong to the
  * setup wizard. A plugin talks to its own sidecar routes instead.
  *
+ * The translation route is not on the list: the Translate plugin posts to it
+ * by name in its `apiPostPaths`, which the admin sees and accepts at install.
+ * It returns only the translation of the text the plugin sends, goes to a
+ * fixed upstream (MyMemory, or the admin's LibreTranslate) and honours the
+ * no-third-party mode, so it hands the plugin no user data and no reach the
+ * admin didn't accept.
+ *
  * Listed by their segment under `/api/`, not as `/api/...` strings: the Lite
  * build reads every such string in a client chunk as an endpoint the browser
  * calls and refuses the ones it has no stand-in for (scripts/lite/verify.mjs).
@@ -554,9 +589,9 @@ const PLUGIN_POST_DENIED_ROUTES = new Set([
   'admin',
   'auth',
   'caldav',
-  // The user's agenda, a server-side fetch of any URL, and a third-party
-  // relay: each is data or reach a plugin gets only through its own
-  // permission-gated API, not through a POST with the user's cookies.
+  // The user's agenda and a server-side fetch of any URL: each is data or
+  // reach a plugin gets only through its own permission-gated API, not
+  // through a POST with the user's cookies.
   'calendar-agenda',
   'dev-jmap',
   'fetch-ical',
@@ -570,7 +605,6 @@ const PLUGIN_POST_DENIED_ROUTES = new Set([
   'settings',
   'setup',
   'system',
-  'translate',
   'webdav',
   'wopi',
 ]);
@@ -772,11 +806,12 @@ async function readCapped(res: Response, limit: number): Promise<ArrayBuffer> {
   return out.buffer;
 }
 
-async function doHttpFetch(plugin: InstalledPlugin, rawUrl: string, init?: PluginFetchInit) {
+/** The address a plugin may reach from the browser, or the reason it may not. */
+function outsideTarget(plugin: InstalledPlugin, rawUrl: unknown): { url: URL; allowlist: string[] } {
   // Such a plugin isn't started in the no-third-party mode; this is the
   // second lock in case one runs anyway (#903). A plugin the mode lets run
   // (admin-entered servers through the proxy) has no outside fetch either.
-  if (noThirdPartyTraffic()) throw new Error('Outside requests are off: this server does not contact outside services');
+  if (noThirdPartyTraffic()) throw new Error(OUTSIDE_OFF_MESSAGE);
   if (typeof rawUrl !== 'string') throw new Error('url must be a string');
   let url: URL;
   try { url = new URL(rawUrl); } catch { throw new Error('url must be absolute https://'); }
@@ -787,6 +822,11 @@ async function doHttpFetch(plugin: InstalledPlugin, rawUrl: string, init?: Plugi
   if (!originMatchesAllowlist(url, allowlist)) {
     throw new Error(`Origin ${url.origin} not in plugin httpOrigins allowlist`);
   }
+  return { url, allowlist };
+}
+
+async function doHttpFetch(plugin: InstalledPlugin, rawUrl: string, init?: PluginFetchInit) {
+  const { url, allowlist } = outsideTarget(plugin, rawUrl);
   const safeHeaders: Record<string, string> = {};
   if (init?.headers) {
     for (const [k, v] of Object.entries(init.headers)) {
@@ -907,15 +947,21 @@ async function doJmapSendRaw(
   // The classification label goes into the top-level header block, outside
   // what the plugin signed or encrypted (lib/outgoing/classification-raw.ts).
   const labelled = labelRawSend(copy, identityId, opts?.labelToken);
-  const blob = new Blob([labelled.buffer as ArrayBuffer], { type: 'message/rfc822' });
+  // So do the Reply-To, read receipt and priority of the composer send this
+  // completes: the plugin isn't told about them (lib/outgoing/takeover-headers.ts).
+  const takeover = composeTakeoverOptions(pluginId, identityId);
+  const complete = withTakeoverHeaders(labelled, takeover);
+  const submission = takeoverSubmission(takeover);
+  const blob = new Blob([complete.buffer as ArrayBuffer], { type: 'message/rfc822' });
   return useEmailStore.getState().sendRawEmail(
     client,
     blob,
     identityId,
     opts?.delayedUntil,
     opts?.envelopeRecipients,
-    // Completing the composer's send: offline mode may keep it (#523).
-    { outbox: completesComposeTakeover(pluginId, identityId) },
+    // Completing the composer's send: offline mode may keep it (#523). Its
+    // delivery notifications and required TLS go to the server with it.
+    { outbox: completesComposeTakeover(pluginId, identityId), ...(submission ? { submission } : {}) },
   );
 }
 
@@ -945,12 +991,15 @@ async function doJmapSubmitRaw(
   const copy = new Uint8Array(view.byteLength);
   copy.set(view);
   const labelled = labelRawSend(copy, identityId, opts?.labelToken);
-  const blob = new Blob([labelled.buffer as ArrayBuffer], { type: 'message/rfc822' });
+  const takeover = composeTakeoverOptions(pluginId, identityId);
+  const complete = withTakeoverHeaders(labelled, takeover);
+  const submission = takeoverSubmission(takeover);
+  const blob = new Blob([complete.buffer as ArrayBuffer], { type: 'message/rfc822' });
 
   // Completing the composer's send while offline: kept in the outbox (#523).
   const outbox = completesComposeTakeover(pluginId, identityId) ? getOutboxHooks() : null;
   if (outbox?.shouldQueue(client)) {
-    return outbox.queueRaw(client, blob, { identityId, delayedUntil: opts?.delayedUntil, envelopeRecipients: opts?.envelopeRecipients, submitOnly: true });
+    return outbox.queueRaw(client, blob, { identityId, delayedUntil: opts?.delayedUntil, envelopeRecipients: opts?.envelopeRecipients, submitOnly: true, ...(submission ? { submission } : {}) });
   }
 
   return client.submitRawEmail(
@@ -958,6 +1007,8 @@ async function doJmapSubmitRaw(
     identityId,
     opts?.delayedUntil,
     opts?.envelopeRecipients,
+    undefined,
+    submission,
   );
 }
 
@@ -1314,8 +1365,13 @@ export async function doGetPublicKeyFromWKD(email: string): Promise<WkdResult> {
   const hash = await getWkdHash(localPart);
 
   const urls = [
-    `https://openpgpkey.${domain}/.well-known/openpgpkey/hu/${hash}?l=${encodeURIComponent(localPart)}`,
-    `https://${domain}/.well-known/openpgpkey/hu/${hash}?l=${encodeURIComponent(localPart)}`
+    // Advanced method (draft-koch-openpgp-webkey-service 3.1): the domain is part of the path.
+    `https://openpgpkey.${domain}/.well-known/openpgpkey/${domain}/hu/${hash}?l=${encodeURIComponent(localPart)}`,
+    // Direct method.
+    `https://${domain}/.well-known/openpgpkey/hu/${hash}?l=${encodeURIComponent(localPart)}`,
+    // Not in the spec: the direct layout on the openpgpkey subdomain, a common
+    // misconfiguration. Tried last so correctly configured hosts always win.
+    `https://openpgpkey.${domain}/.well-known/openpgpkey/hu/${hash}?l=${encodeURIComponent(localPart)}`
   ];
 
   for (const url of urls) {
@@ -1934,6 +1990,46 @@ async function doSearchRun(plugin: InstalledPlugin, query: unknown, options: unk
   await store.advancedSearch(client);
 }
 
+/** Most messages a plugin may put in the list at once (#954): a list a person reads. */
+export const MAX_PLUGIN_LISTED_EMAILS = 200;
+
+/**
+ * Show the messages a plugin found itself as the message list (#954), under
+ * a chip with its label, in place of any search. Each entry is an id, or
+ * `{ id, accountId }` for a message of a shared or team account. The list
+ * reads them with the user's own login, so a plugin can't show a message the
+ * user couldn't open; ones the server doesn't have are left out. The user's
+ * own search, a filter or another folder replaces it.
+ */
+async function doSearchShowMessages(plugin: InstalledPlugin, emails: unknown, options: unknown): Promise<void> {
+  const method = 'search.showMessages';
+  if (!Array.isArray(emails)) throw new Error(`${method}: emails must be an array`);
+  if (emails.length > MAX_PLUGIN_LISTED_EMAILS) throw new Error(`${method}: at most ${MAX_PLUGIN_LISTED_EMAILS} messages`);
+  const seen = new Set<string>();
+  const listed: PluginListedEmail[] = [];
+  for (const entry of emails) {
+    const data = typeof entry === 'string' ? { id: entry } : readObject(entry, method, 'email', ['id', 'accountId']);
+    const id = readId(data.id, method);
+    const accountId = data.accountId === undefined ? undefined : readId(data.accountId, method, 'accountId');
+    const key = `${accountId ?? ''}/${id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    listed.push(accountId ? { id, accountId } : { id });
+  }
+  const rawLabel = readObject(options, method, 'options', ['label'], true).label;
+  if (rawLabel !== undefined && typeof rawLabel !== 'string') throw new Error(`${method}: label must be a string`);
+  const label = (rawLabel?.trim() || plugin.name).slice(0, MAX_SEARCH_LABEL_LENGTH);
+
+  const client = requireClient();
+  const store = useEmailStore.getState();
+  store.setSearchQuery('');
+  store.setSearchFilters({
+    ...DEFAULT_SEARCH_FILTERS,
+    pluginFilter: { pluginId: plugin.id, label, filter: {}, emails: listed },
+  });
+  await store.advancedSearch(client);
+}
+
 /**
  * End the plugin's own search: its chip goes, as with the chip's ✕. Filters
  * the user added on top stay and the search runs again with them; with
@@ -2063,12 +2159,34 @@ async function adminDelete(pluginId: string, key: string): Promise<void> {
 
 // ─── Dispatcher ──────────────────────────────────────────────
 
+/**
+ * Where ui.openDialog's popover stands, as the host decides it: `trigger`
+ * beside the last activation, `frame` beside the calling frame (its end
+ * side), a rect below that spot of the calling frame (clamped to it);
+ * none (centred) for anything else or when there is no such place.
+ */
+function dialogAnchor(asked: unknown, frame: Element | undefined): { anchor?: AnchorRect; anchorSide?: 'end' } {
+  if (asked === 'trigger') {
+    const anchor = triggerAnchor();
+    return anchor ? { anchor } : {};
+  }
+  if (asked === 'frame') {
+    const anchor = frameAnchor(frame);
+    return anchor ? { anchor, anchorSide: 'end' } : {};
+  }
+  if (asked && typeof asked === 'object') {
+    const anchor = rectAnchor(asked, frame);
+    return anchor ? { anchor } : {};
+  }
+  return {};
+}
+
 /** Resolves an api-request method against the per-plugin permissions. */
 export async function dispatchApiCall(
   plugin: InstalledPlugin,
   method: string,
   args: unknown[],
-  opts?: { privileged?: boolean; sink?: StreamSink; toastSignal?: AbortSignal; frame?: 'background' | 'slot' },
+  opts?: { privileged?: boolean; sink?: StreamSink; eventSink?: EventStreamSink; toastSignal?: AbortSignal; frame?: 'background' | 'slot'; frameElement?: Element },
 ): Promise<unknown> {
   // Tier gate: privileged-only methods are refused for untrusted (null-origin)
   // instances even if the permission is somehow present. Defence-in-depth on
@@ -2121,6 +2239,7 @@ export async function dispatchApiCall(
     case 'ui.registerPrintTheme': return registerPrintTheme(plugin.id, plugin.name, args[0]);
     case 'ui.unregisterPrintTheme': unregisterPrintTheme(plugin.id, args[0]); return undefined;
     case 'ui.setPages': setPluginPages(plugin.id, plugin.name, checkPages(args[0])); return undefined;
+    case 'ui.setPageBadge': setPluginPageBadge(plugin.id, args[0], args[1]); return undefined;
     case 'ui.openPage': return requestPageNavigation(plugin.id, args[0], args[1]);
     case 'ui.openCalendar': return requestCalendarView(plugin, args[0]);
     case 'ui.openTask': return requestOpenTask(plugin, args[0]);
@@ -2134,7 +2253,7 @@ export async function dispatchApiCall(
     }
 
     case 'storage.get': return storageGet(plugin.id, args[0] as string);
-    case 'storage.set': storageSet(plugin.id, args[0] as string, args[1]); return undefined;
+    case 'storage.set': storageSet(plugin.id, args[0] as string, args[1], args[2]); return undefined;
     case 'storage.remove': storageRemove(plugin.id, args[0] as string); return undefined;
     case 'storage.keys': return storageKeys(plugin.id);
 
@@ -2147,6 +2266,12 @@ export async function dispatchApiCall(
 
     case 'http.post':  return doHttpPost(plugin, args[0] as string, args[1], args[2] as PluginHttpPostOptions | undefined);
     case 'http.fetch': return doHttpFetch(plugin, args[0] as string, args[1] as PluginFetchInit | undefined);
+    case 'http.openEventStream': {
+      const { url, allowlist } = outsideTarget(plugin, args[0]);
+      openEventStream(plugin.id, url, (to) => originMatchesAllowlist(to, allowlist), args[1], opts?.eventSink ?? null);
+      return undefined;
+    }
+    case 'http.closeEventStream': closeEventStream(plugin.id, args[0]); return undefined;
 
     case 'jmap.fetchBlob': return doJmapFetchBlob(args[0] as string, args[1] as { name?: string; type?: string, rangeHeader?: number } | undefined);
     case 'jmap.uploadBlob': return doJmapUploadBlob(args[0], args[1], args[2]);
@@ -2289,24 +2414,29 @@ export async function dispatchApiCall(
       // real app-root overlay, instead of a fixed confirm/prompt form - see
       // the 'plugin-dialog' SlotName / host-dialog.ts comments for why this
       // exists (a small toolbar/row slot can't show a large custom UI).
-      const opts = (args[0] ?? {}) as { title?: unknown; slot?: string; extraProps?: Record<string, unknown>; width?: number; fill?: boolean; anchor?: unknown };
-      if (!opts.slot || typeof opts.slot !== 'string') {
+      const dialogOpts = (args[0] ?? {}) as { title?: unknown; slot?: string; extraProps?: Record<string, unknown>; width?: number; fill?: boolean; anchor?: unknown };
+      if (!dialogOpts.slot || typeof dialogOpts.slot !== 'string') {
         throw new Error('ui.openDialog requires a "slot" name');
       }
       return awaitCustomDialog({
         pluginId: plugin.id,
-        title: typeof opts.title === 'string' ? opts.title : (plugin.name ?? ''),
+        title: typeof dialogOpts.title === 'string' ? dialogOpts.title : (plugin.name ?? ''),
         message: '',
-        slot: opts.slot,
-        extraProps: (opts.extraProps && typeof opts.extraProps === 'object') ? opts.extraProps : {},
-        width: typeof opts.width === 'number' ? opts.width : undefined,
-        ...(opts.fill === true ? { fill: true } : {}),
-        // Next to what the user just clicked, when the plugin asks and there
-        // was such a click; the place is the host's, never the plugin's. With
-        // fill the popover takes the filled dialog's height.
-        anchor: opts.anchor === 'trigger' ? triggerAnchor() ?? undefined : undefined,
+        slot: dialogOpts.slot,
+        extraProps: (dialogOpts.extraProps && typeof dialogOpts.extraProps === 'object') ? dialogOpts.extraProps : {},
+        width: typeof dialogOpts.width === 'number' ? dialogOpts.width : undefined,
+        ...(dialogOpts.fill === true ? { fill: true } : {}),
+        // `trigger`: next to what the user just clicked, when there was such
+        // a click. `frame`: beside the frame that asked (a rail button), no
+        // click needed. A rect: below that spot of the frame, clamped to it.
+        // The host measures the place; a background frame has none, so the
+        // dialog stays centred. With fill the popover takes the filled
+        // dialog's height.
+        ...dialogAnchor(dialogOpts.anchor, opts?.frame === 'slot' ? opts.frameElement : undefined),
       });
     }
+    case 'ui.showNotice': return showNotice(plugin, args[0], opts?.toastSignal);
+    case 'ui.closeNotice': closeNotice(plugin.id, args[0]); return undefined;
     case 'ui.rerenderEmail': {
       // Re-run the onRenderEmailBody hook for the currently open message. Used
       // by crypto plugins after they change decryption state (e.g. an S/MIME key
@@ -2323,6 +2453,12 @@ export async function dispatchApiCall(
       return undefined;
     }
     case 'ui.openExternalUrl': {
+      // Only a call made while the user is acting (a click or key in the app
+      // or a plugin's frame, `navigator.userActivation`) may open an admin
+      // app's pane: the method needs no permission, and the pane replaces the
+      // mail view and sends the app's signed-in frame to the address. Read
+      // now, before the link check's dialog can let it lapse.
+      const activated = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
       const url = String(args[0] ?? '');
       // Only http(s) - the sandbox should not be able to navigate the host
       // anywhere internal, nor open javascript:/data:/file: schemes.
@@ -2337,9 +2473,15 @@ export async function dispatchApiCall(
       // Other plugins' link checks (onBeforeExternalLink) see it like a
       // click in a message; the plugin's own handler isn't asked again, so a
       // link check opens the link after its dialog.
-      // Always opens in a new tab; plugins must not be able to navigate the
+      const href = parsed.toString();
+      const target = linkCheckActive(plugin.id)
+        ? await resolveExternalLink({ href, target: '_blank' }, { skipPluginId: plugin.id })
+        : normaliseLinkHref(href);
+      // A link to an admin inline app (a chat's direct message) opens that
+      // app in its pane at that address, as the same link in a mail does.
+      // Else always a new tab; plugins must not be able to navigate the
       // host window (_self/_top/_parent) to an attacker-controlled origin.
-      await openExternalLink({ href: parsed.toString(), target: '_blank' }, { skipPluginId: plugin.id });
+      if (target) openCheckedLink(target, activated);
       return undefined;
     }
     case 'ui.print': return doUiPrint(plugin, args[0]);
@@ -2393,6 +2535,7 @@ export async function dispatchApiCall(
 
     case 'search.run': return doSearchRun(plugin, args[0], args[1]);
     case 'search.clear': return doSearchClear(plugin);
+    case 'search.showMessages': return doSearchShowMessages(plugin, args[0], args[1]);
 
     case 'oauth.createState': return createOAuthState(plugin.id);
     case 'oauth.getRedirectUri': {
@@ -2446,11 +2589,16 @@ export async function dispatchApiCall(
     case 'mailboxes.list': return doMailboxesList();
     case 'email.getAttachment': return doEmailGetAttachment(args[0], args[1], args[2]);
     case 'email.getRaw': return doEmailGetRaw(args[0], args[1]);
-    case 'email.move': return doEmailMove(plugin.id, args[0], args[1]);
-    case 'email.archive': return doEmailArchive(plugin.id, args[0]);
+    case 'email.move': return doEmailMove(plugin.id, args[0], args[1], args[2]);
+    case 'email.archive': return doEmailArchive(plugin.id, args[0], args[1]);
     case 'email.forward': return doEmailForward(plugin, args[0], args[1], {
       confirm: (input) => awaitDialog({ pluginId: plugin.id, kind: 'confirm', ...input }),
-      markForwarded: (emailId, accountId) => doEmailUpdateKeywords(emailId, { $forwarded: true }, accountId),
+      // Read too, as when the user forwards it (#1756).
+      markForwarded: (emailId, accountId) => doEmailUpdateKeywords(
+        emailId,
+        useSettingsStore.getState().markReadOnReply !== false ? { $forwarded: true, $seen: true } : { $forwarded: true },
+        accountId,
+      ),
     });
 
     case 'compose.open': return doComposeOpen(plugin, args[0]);

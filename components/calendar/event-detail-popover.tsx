@@ -34,11 +34,13 @@ import { eventToView } from "@/lib/plugin-projection";
 import { ParticipantStatusBadge } from "./rsvp-buttons";
 import { AnswerBars, useAnswerView } from "./answer-bars";
 import type { AnswerTarget } from "@/lib/calendar-delegate";
-import { isEditableEventTarget } from "@/lib/keyboard";
+import { isEditableEventTarget, shortcutKey } from "@/lib/keyboard";
 import { isSingleKeyShortcutOff } from "@/lib/single-key-shortcuts";
 import { useCvdColor } from "@/hooks/use-cvd-color";
 import { gateLinkClick } from "@/lib/plugin-hook-result";
 import { useCollectionNames } from "@/hooks/use-collection-names";
+import { eventAttachments } from "@/lib/calendar-attachments";
+import { EventAttachmentsRow, useEventAttachmentDownload } from "./event-attachments";
 
 interface EventDetailPopoverProps {
   event: CalendarEvent;
@@ -130,6 +132,91 @@ export function formatDurationDisplay(minutes: number, locale: string): string {
   return `${unit(h, "hour")} ${unit(m, "minute")}`;
 }
 
+/**
+ * The description, cut to a few lines with a toggle when it is longer. Runs
+ * of blank lines (common in forwarded meeting invitations) show as one.
+ */
+function EventDescription({ text, showMore, showLess }: { text: string; showMore: string; showLess: string }) {
+  const shown = useMemo(() => text.replace(/\n[ \t]*(\n[ \t]*)+\n/g, "\n\n"), [text]);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !expanded) setOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [shown, expanded]);
+  return (
+    <div className="min-w-0 flex-1">
+      <p ref={ref} dir="auto" className={cn("text-sm text-muted-foreground whitespace-pre-line break-words", !expanded && "line-clamp-8")}>
+        <LinkifiedText text={shown} />
+      </p>
+      {(overflows || expanded) && (
+        <button type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded} className="mt-1 text-xs font-medium text-primary hover:underline">
+          {expanded ? showLess : showMore}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** How many participants the popover lists before the "+N more" button. */
+const PARTICIPANTS_SHOWN = 5;
+
+/**
+ * The first participants, with a "+N more" button that opens the whole list
+ * in place (#1940). A long list scrolls inside its own box.
+ */
+function EventParticipantList({
+  participants,
+  organizerRole,
+  optionalRole,
+  moreLabel,
+  showLess,
+}: {
+  participants: ReturnType<typeof getParticipantList>;
+  organizerRole: string;
+  optionalRole: string;
+  moreLabel: (count: number) => string;
+  showLess: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const hidden = participants.length - PARTICIPANTS_SHOWN;
+  const shown = expanded || hidden <= 0 ? participants : participants.slice(0, PARTICIPANTS_SHOWN);
+  return (
+    <>
+      <ul
+        data-testid="event-popover-participants"
+        className={cn("mt-1 space-y-0.5", expanded && hidden > 0 && "max-h-48 overflow-y-auto pe-1")}
+      >
+        {shown.map((p) => (
+          <li key={p.id} className="flex items-center justify-between gap-2 text-xs">
+            <span dir="auto" className="truncate text-foreground" title={p.email}>
+              {p.name || p.email}
+              {p.isOrganizer && (
+                <span className="text-muted-foreground ms-1">({organizerRole})</span>
+              )}
+              {p.optional && (
+                <span className="text-muted-foreground ms-1">({optionalRole})</span>
+              )}
+            </span>
+            <ParticipantStatusBadge status={p.status} className="text-[0.625rem]" />
+          </li>
+        ))}
+      </ul>
+      {hidden > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="mt-0.5 text-xs font-medium text-primary hover:underline"
+        >
+          {expanded ? showLess : moreLabel(hidden)}
+        </button>
+      )}
+    </>
+  );
+}
+
 function getRecurrenceLabel(event: CalendarEvent, t: ReturnType<typeof useTranslations>, locale: string): string | null {
   if (!event.recurrenceRules?.length) return null;
   return buildRecurrenceSummary(event.recurrenceRules[0], t, locale);
@@ -194,6 +281,8 @@ export function EventDetailPopover({
   const meeting = useMemo(() => findMeetingLink(event), [event]);
   const pluginProps = useMemo(() => ({ event: eventToView(event) }), [event]);
   const description = useMemo(() => descriptionAsText(event), [event]);
+  const attachments = useMemo(() => eventAttachments(event), [event]);
+  const downloadAttachment = useEventAttachmentDownload(event);
   const virtualLocation = meeting?.uri ?? null;
 
   // A URL opens as a link, a location that only names the service joins the
@@ -324,7 +413,7 @@ export function EventDetailPopover({
       if (isEditableEventTarget(e)) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if (isSingleKeyShortcutOff(e)) return;
-      if (e.code === "KeyE" && !noteExpanded && canEditBody) {
+      if (shortcutKey(e) === "e" && !noteExpanded && canEditBody) {
         e.preventDefault();
         onEdit();
       }
@@ -613,26 +702,14 @@ export function EventDetailPopover({
               <span className="text-muted-foreground">
                 {t("participants.count", { count: participants.length })}
               </span>
-              <div className="mt-1 space-y-0.5">
-                {participants.slice(0, 5).map((p) => (
-                  <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
-                    <span dir="auto" className="truncate text-foreground" title={p.email}>
-                      {p.name || p.email}
-                      {p.isOrganizer && (
-                        <span className="text-muted-foreground ms-1">
-                          ({t("participants.organizer_role")})
-                        </span>
-                      )}
-                    </span>
-                    <ParticipantStatusBadge status={p.status} className="text-[0.625rem]" />
-                  </div>
-                ))}
-                {participants.length > 5 && (
-                  <span className="text-xs text-muted-foreground">
-                    +{participants.length - 5}
-                  </span>
-                )}
-              </div>
+              <EventParticipantList
+                key={event.id}
+                participants={participants}
+                organizerRole={t("participants.organizer_role")}
+                optionalRole={t("participants.optional_role")}
+                moreLabel={(count) => t("events.more", { count })}
+                showLess={t("events.show_less")}
+              />
             </div>
           </div>
         )}
@@ -665,11 +742,11 @@ export function EventDetailPopover({
         {description && (
           <div className="flex items-start gap-2.5">
             <AlignLeft className="w-4 h-4 text-muted-foreground mt-0.5 flex-shrink-0" />
-            <p dir="auto" className="text-sm text-muted-foreground whitespace-pre-line line-clamp-3 break-words">
-              <LinkifiedText text={description} />
-            </p>
+            <EventDescription text={description} showMore={t("events.show_more")} showLess={t("events.show_less")} />
           </div>
         )}
+
+        <EventAttachmentsRow attachments={attachments} onDownload={downloadAttachment} />
 
         <PluginSlot name="calendar-event-detail" className="w-full" extraProps={pluginProps} />
       </div>

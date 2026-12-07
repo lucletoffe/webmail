@@ -27,6 +27,7 @@ import type {
   SlotInit,
   RegionalSnapshot,
 } from './protocol';
+import { BUNDLE_KEY_META, FRAME_BUNDLE_SIGNATURE_PREFIX, HOST_ORIGIN_META } from './protocol';
 import { themeSnapshotToCSS, type ThemeSnapshot } from './host-theme';
 import { backgroundReactDom, backgroundUiKit } from './ui-kit/background-kit';
 import { initFloatingDropdownBridge, dispatchFloatingDropdownEvent } from './ui-kit/floating-dropdown-bridge';
@@ -295,6 +296,11 @@ function openActivityPort(): MessagePort | null {
  *    CSP's frame-ancestors also admits the portals the operator lets frame
  *    the mail UI (#1533), so the origin check on every message is what keeps
  *    a portal that frames this route directly from driving it.
+ *  - On the plugin origin (PLUGIN_FRAME_SUBDOMAIN, frame-origin.ts) the host
+ *    page is not served from this document's origin. The server then names
+ *    the webmail's origin in the document it writes (sandbox-document.ts),
+ *    from the host name of the request: a fact of the response, like the
+ *    script that reads it, and never a message or a part of the URL.
  *
  * Pinning the first sender instead (pre-fix) let any website window.open()
  * the route, post its own `init` before a real host could, and run its code
@@ -305,11 +311,31 @@ function resolveHost(): { window: Window; origin: string } | null {
   if (typeof window === 'undefined') return null;
   const parent = window.parent;
   if (!parent || parent === window) return null;
-  const origin = window.location.origin;
+  const origin = hostOriginOfDocument() ?? window.location.origin;
   // 'null' is what opaque URL origins (blob:, data:, file:) serialise to; an
   // attacker frame could match it, so it never counts as a host origin.
   if (!origin || origin === 'null') return null;
   return { window: parent, origin };
+}
+
+/** The webmail's origin as the server wrote it into a plugin-origin document. */
+function hostOriginOfDocument(): string | null {
+  if (typeof document === 'undefined') return null;
+  const value = document.querySelector(`meta[name="${HOST_ORIGIN_META}"]`)?.getAttribute('content');
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    // An origin and nothing else, over http(s).
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== value) return null;
+    // The scheme is this frame's own. The plugin host and its webmail always
+    // share one (frame-origin.ts), and the browser knows it for certain; the
+    // server, behind a TLS proxy that sends no X-Forwarded-Proto, takes an
+    // HTTPS webmail for plain HTTP, and every message from it would miss the
+    // origin pin.
+    return `${window.location.protocol}//${url.host}`;
+  } catch {
+    return null;
+  }
 }
 
 // ─── Theme replay ────────────────────────────────────────────
@@ -415,6 +441,42 @@ async function proxyFetch(credentialId: string, url: string, init: ProxyFetchIni
     proxyStreams.delete(streamId);
     throw err;
   }
+}
+
+// ─── api.http.eventSource ────────────────────────────────────
+
+interface EventSourceInit {
+  /** Sent with every connection, e.g. Authorization. */
+  headers?: Record<string, string>;
+  /** Each event the server sends; `type` is "message" when the server names none. */
+  onEvent: (event: { type: string; data: string; lastEventId: string }) => void;
+  /** The connection stands (again, after a reconnect). */
+  onOpen?: () => void;
+  /**
+   * The connection failed or the server ended it. `closed: false`: the host
+   * reconnects by itself. `closed: true`: it gave up (the server refused,
+   * `status` says how); subscribe anew, e.g. with a fresh token.
+   */
+  onError?: (error: { message: string; status?: number; closed: boolean }) => void;
+}
+const eventSources = new Map<string, EventSourceInit>();
+
+async function openEventSource(url: string, init: EventSourceInit): Promise<{ close: () => void }> {
+  if (!init || typeof init.onEvent !== 'function') throw new Error('onEvent must be a function');
+  const streamId = uid().replace(/[^a-z0-9]/g, '').slice(0, 24);
+  eventSources.set(streamId, init);
+  try {
+    await callApi('http.openEventStream', [url, { headers: init.headers, streamId }]);
+  } catch (err) {
+    eventSources.delete(streamId);
+    throw err;
+  }
+  return {
+    close: () => {
+      if (!eventSources.delete(streamId)) return;
+      void callApi('http.closeEventStream', [streamId]).catch(() => {});
+    },
+  };
 }
 
 function invokeHostCallback(callbackId: string, args: unknown[]): Promise<unknown> {
@@ -554,7 +616,14 @@ function buildCoreApi(manifest: PluginManifest) {
     },
     storage: {
       get: (key: string) => callApi('storage.get', [key]),
-      set: (key: string, value: unknown) => callApi('storage.set', [key, value]),
+      /**
+       * `{ sync: true }` keeps the key in the account's synced settings: it
+       * reaches every browser of the account, and later sets and removes of
+       * the key follow. At most 16 KB per plugin; past that the set throws
+       * "Synced plugin storage is full". Never put a secret here.
+       */
+      set: (key: string, value: unknown, options?: { sync?: boolean }) =>
+        callApi('storage.set', options === undefined ? [key, value] : [key, value, options]),
       remove: (key: string) => callApi('storage.remove', [key]),
       keys: () => callApi('storage.keys', []),
     },
@@ -605,6 +674,13 @@ function buildCoreApi(manifest: PluginManifest) {
       post: (path: string, body: Record<string, unknown> | Blob, options?: { headers?: Record<string, string> }) =>
         callApi('http.post', [path, body, options], NETWORK_API_TIMEOUT_MS),
       fetch: (url: string, init?: unknown) => callApi('http.fetch', [url, init], NETWORK_API_TIMEOUT_MS),
+      /**
+       * Subscribes to Server-Sent Events from one of the manifest's
+       * `httpOrigins` (permission `http:fetch`). The host holds the
+       * connection, reconnects by itself and closes it with this frame.
+       * Rejects as `fetch` does for an address the plugin may not reach.
+       */
+      eventSource: (url: string, init: EventSourceInit) => openEventSource(url, init),
     },
     // Safe keyword methods are available to untrusted plugins with the
     // matching email permission. Raw blob/submission methods remain restricted
@@ -834,11 +910,52 @@ function buildCoreApi(manifest: PluginManifest) {
        *  height, and closes on Escape or a click outside (null). Hosts
        *  without it ignore the option.
        *
+       *  `anchor: 'frame'` draws the popover beside the frame that called
+       *  openDialog instead - at its end side (right in LTR, left in RTL),
+       *  its bottom lined up with the frame's bottom, inside the window. No
+       *  click needed, so it stands at the same place when opened by
+       *  keyboard or again after another dialog. Meant for a slot's own
+       *  flyout (a `navigation-rail-bottom` button); from the background
+       *  frame, which has no place, the dialog is centred. Any other value
+       *  is ignored (centred).
+       *
+       *  `anchor: { left, top, right, bottom }` names a spot inside the
+       *  calling frame, in its own CSS pixels, as a plain object (copy a
+       *  tile's getBoundingClientRect() into one: a DOMRect's sides are
+       *  getters and do not survive the message): the popover stands below
+       *  it (above when only that fits), over the page, the frame keeping
+       *  its size. Meant for a menu of a tile in a top banner. Clamped to
+       *  the frame; from the background frame, or without four numbers,
+       *  centred. Like `trigger` and `frame`, the place is measured when
+       *  the dialog opens; the popover does not follow the frame after.
+       *
        *  `fill: true` gives the dialog (or the popover) a fixed height, as
        *  tall as the window lets it be up to 640 px, and the plugin's root
        *  fills it, for a chat whose input stays at the bottom. */
-      openDialog: (opts: { title?: string; slot: string; extraProps?: Record<string, unknown>; width?: number; anchor?: 'trigger'; fill?: boolean }) =>
+      openDialog: (opts: { title?: string; slot: string; extraProps?: Record<string, unknown>; width?: number; anchor?: 'trigger' | 'frame' | { left: number; top: number; right: number; bottom: number }; fill?: boolean }) =>
         callApi('ui.openDialog', [opts], 0) as Promise<unknown>,
+      /** Shows one of this plugin's OWN slots ('plugin-notice' unless `slot`
+       *  names another) as a notice in the toasts' stack at the bottom end
+       *  corner: no backdrop, never takes the focus, the page stays usable.
+       *  Don't focus a field in it by script: in its first 2 s the host
+       *  gives the focus back to where the user had it.
+       *  The host draws a line with the plugin's name and a close button
+       *  over it; `title` is read out, not shown. `height` fixes the frame's
+       *  height in px (40-400) and the plugin's root fills it; without it the
+       *  frame takes its content's height, up to 400 px. On a short screen
+       *  the host gives each notice less, so all notices up fit, and what
+       *  doesn't fit scrolls. The frame gets
+       *  `extraProps` and `noticeId`, and may open a dialog (openDialog),
+       *  which stands above it. At most 3 per plugin: a fourth closes the
+       *  oldest. It stays until closeNotice, the user's close button, or the
+       *  frame that showed it going (show it from the background to keep it
+       *  while the plugin runs). Resolves to the notice's id. Needs
+       *  `ui:notices`. */
+      showNotice: (opts: { slot?: string; extraProps?: Record<string, unknown>; title?: string; height?: number }) =>
+        callApi('ui.showNotice', [opts]) as Promise<string>,
+      /** Closes one of this plugin's notices, from any of its frames; one
+       *  already closed is ignored. Needs `ui:notices`. */
+      closeNotice: (id: string) => callApi('ui.closeNotice', [id]) as Promise<void>,
       /** Re-runs the onRenderEmailBody hook for the open message (e.g. after a
        *  crypto plugin unlocks a key) so its body re-renders without a reload. */
       rerenderEmail: () => callApi('ui.rerenderEmail', []) as Promise<void>,
@@ -913,9 +1030,20 @@ function buildCoreApi(manifest: PluginManifest) {
         callApi('ui.registerPrintTheme', [theme]) as Promise<{ warnings: string[] }>,
       /** Removes one of this plugin's print styles; printouts that used it go back to Standard. */
       unregisterPrintTheme: (id: string) => callApi('ui.unregisterPrintTheme', [id]) as Promise<void>,
-      /** Full pages with a button in the navigation bar; the `app-page` slot renders them. */
-      setPages: (pages: Array<{ id: string; title: string; icon?: string }>) =>
+      /**
+       * Full pages with a button in the navigation bar; the `app-page` slot
+       * renders them. `badge` puts a count on a page's entry, drawn like the
+       * mail's unread count (0 or none: no mark). Declaring the pages again
+       * replaces them, counts included.
+       */
+      setPages: (pages: Array<{ id: string; title: string; icon?: string; badge?: number }>) =>
         callApi('ui.setPages', [pages]) as Promise<void>,
+      /**
+       * Changes the count on one of this plugin's pages (set with setPages)
+       * without declaring the pages again. null or 0 removes it.
+       */
+      setPageBadge: (pageId: string, badge: number | null) =>
+        callApi('ui.setPageBadge', [pageId, badge]) as Promise<void>,
       /**
        * Moves this tab to one of this plugin's own pages (set with setPages),
        * e.g. from a dialog's link to the record its page shows. `path` is
@@ -974,7 +1102,7 @@ function buildCoreApi(manifest: PluginManifest) {
        * Open, close or toggle the panel this plugin's slot sits in:
        * 'composer-sidebar', 'composer-sidebar-right' (pass the composerId
        * from the click context or the slot's props), 'email-detail-sidebar'
-       * or 'side-panel' (this plugin's panel beside the mail). Resolve to
+       * or 'side-panel' (this plugin's panel beside the mail and its pages). Resolve to
        * whether the panel is open afterwards, or null when no such panel is
        * on screen (no composer or message open, or a phone), so the
        * plugin can fall back to a dialog. A panel opened this way gets a new
@@ -1012,12 +1140,18 @@ function buildCoreApi(manifest: PluginManifest) {
       get: (emailId: string, accountId?: string) =>
         callApi('email.get', [emailId, accountId]) as Promise<EmailReadView | null>,
       /**
-       * Move messages (at most 100) into a folder of the account, like the
+       * Move messages (at most 100) into a folder of their account, like the
        * user would; the move hooks run. 20 moves a minute. Needs email:write.
+       * Ids repeat across accounts: for messages of a shared or team
+       * account, pass its `accountId` (or entries `{ id, accountId }`, one
+       * account per call) and one of its folders. Without one, the user's
+       * own messages, and only while a folder of their own is open.
        */
-      move: (emailIds: string[], mailboxId: string) => callApi('email.move', [emailIds, mailboxId]) as Promise<void>,
-      /** Move messages into the account's Archive folder. Needs email:write. */
-      archive: (emailIds: string[]) => callApi('email.archive', [emailIds]) as Promise<void>,
+      move: (emailIds: Array<string | { id: string; accountId?: string }>, mailboxId: string, accountId?: string) =>
+        callApi('email.move', [emailIds, mailboxId, accountId]) as Promise<void>,
+      /** Move messages into the Archive folder of their account (see move). Needs email:write. */
+      archive: (emailIds: Array<string | { id: string; accountId?: string }>, accountId?: string) =>
+        callApi('email.archive', [emailIds, accountId]) as Promise<void>,
       /**
        * A page of a folder (or of all mail without mailboxId), in the user's
        * list order: summaries without the body. limit 1-100 (default 50).
@@ -1188,6 +1322,16 @@ function buildCoreApi(manifest: PluginManifest) {
        * this plugin's (none, one the user typed, another plugin's).
        */
       clear: () => callApi('search.clear', []) as Promise<boolean>,
+      /**
+       * Show messages the plugin found itself as the message list, under a
+       * chip with the label, in place of any search: ids of the user's own
+       * account, or { id, accountId } for a shared or team account's. At
+       * most 200, in the order given; ones the server doesn't have are left
+       * out. The user's own search, a filter or another folder replaces it,
+       * and clear() ends it.
+       */
+      showMessages: (emails: Array<string | { id: string; accountId?: string }>, options?: { label?: string }) =>
+        callApi('search.showMessages', [emails, options]) as Promise<void>,
     },
     // Calendar events (permissions: calendar:read / calendar:write). Writes
     // go through the calendar the way the user's own edits do, so other
@@ -1618,6 +1762,9 @@ async function handleInit(payload: InitPayload): Promise<void> {
   // Before the bundle runs, so activate() and shouldShow already see it.
   applyHostFeatures(payload.hostFeatures);
   try {
+    // On the plugin origin the page that frames us is the one thing this
+    // origin is kept apart from, so its word is not enough for what runs here.
+    if (hostOriginOfDocument() !== null) await assertBundleSigned(payload.code, payload.codeSignature);
     if (payload.mode === 'background') {
       await bootBackground(payload);
     } else {
@@ -1626,6 +1773,32 @@ async function handleInit(payload: InitPayload): Promise<void> {
   } catch (err) {
     sendToHost({ type: 'init-error', error: (err as Error).message ?? String(err) });
   }
+}
+
+function base64Bytes(value: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(value);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * Throws unless `signature` is the server's over this bundle, for a
+ * privileged frame (FRAME_BUNDLE_SIGNATURE_PREFIX). The key is the one the
+ * server wrote into this document, not one the host page names.
+ */
+async function assertBundleSigned(code: string, signature: string | undefined): Promise<void> {
+  const key = document.querySelector(`meta[name="${BUNDLE_KEY_META}"]`)?.getAttribute('content');
+  if (!key || !signature) throw new Error('A frame on the plugin origin only runs a bundle the server signed for it, and none was given');
+  let signed: boolean;
+  try {
+    const publicKey = await crypto.subtle.importKey('raw', base64Bytes(key), { name: 'Ed25519' }, false, ['verify']);
+    const data = new TextEncoder().encode(FRAME_BUNDLE_SIGNATURE_PREFIX + code);
+    signed = await crypto.subtle.verify({ name: 'Ed25519' }, publicKey, base64Bytes(signature), data);
+  } catch {
+    throw new Error('This browser cannot check the signature of a plugin bundle (Ed25519)');
+  }
+  if (!signed) throw new Error('The plugin bundle is not the one the server signed for a privileged frame');
 }
 
 // ─── Host message handler ────────────────────────────────────
@@ -1735,6 +1908,19 @@ function handleHostMessage(ev: MessageEvent): void {
         if (msg.error) entry?.controller?.error(new Error(msg.error));
         else entry?.controller?.close();
       } catch { /* already closed */ }
+      break;
+    }
+
+    case 'event-stream': {
+      const source = eventSources.get(msg.streamId);
+      if (!source) break;
+      const e = msg.event;
+      if (e.kind === 'error' && e.closed) eventSources.delete(msg.streamId);
+      try {
+        if (e.kind === 'open') source.onOpen?.();
+        else if (e.kind === 'event') source.onEvent({ type: e.type, data: e.data, lastEventId: e.lastEventId });
+        else source.onError?.({ message: e.message, ...(e.status ? { status: e.status } : {}), closed: e.closed });
+      } catch { /* plugin's own error */ }
       break;
     }
 

@@ -165,6 +165,8 @@ export interface OrganisationPolicy {
     noExport: boolean;
     noPrint: boolean;
     noInstallPrompt: boolean;
+    /** No card offering to turn on browser notifications; Settings still can. */
+    noNotificationPrompt: boolean;
     pushWithoutContent: boolean;
     watermark: boolean;
     noOffline: boolean;
@@ -188,6 +190,21 @@ export interface OrganisationPolicy {
     /** A group address that gets free/busy access to every user's default calendar; '' is off. */
     freeBusyGroup: string;
   };
+  teamMailboxes: {
+    /**
+     * Notes and assignment in team mailboxes (Stalwart group accounts). Read
+     * per group: lib/team-mailboxes/policy.ts resolves it for one group only.
+     */
+    enabled: boolean;
+  };
+  proofreading: {
+    /**
+     * Locale (en, de, pt-BR) to the plain text of the notice above the
+     * composer when proofreading is on. A language without text gets the
+     * built-in notice; {} is the built-in notice everywhere (#1836).
+     */
+    notice: Record<string, string>;
+  };
 }
 
 export const DEFAULT_ORGANISATION_POLICY: OrganisationPolicy = {
@@ -203,12 +220,14 @@ export const DEFAULT_ORGANISATION_POLICY: OrganisationPolicy = {
   vacationTemplates: { library: [] },
   retention: { trashDays: 0, junkDays: 0 },
   devices: {
-    noDownloads: false, noExport: false, noPrint: false, noInstallPrompt: false,
+    noDownloads: false, noExport: false, noPrint: false, noInstallPrompt: false, noNotificationPrompt: false,
     pushWithoutContent: false, watermark: false, noOffline: false,
     offlineMaxDays: 0, noOfflineAttachments: false, offlineMaxAttachmentMb: 0, offlineMaxTotalMb: 0,
     wipeOnForcedSignOut: false,
   },
   calendars: { feeds: [], freeBusyGroup: '' },
+  teamMailboxes: { enabled: false },
+  proofreading: { notice: {} },
 };
 
 /** Sections a scope replaces as a whole instead of per leaf. */
@@ -544,6 +563,7 @@ export function sanitizeOrganisationPartial(raw: unknown): DeepPartial<Organisat
     noExport: bool(dev.noExport),
     noPrint: bool(dev.noPrint),
     noInstallPrompt: bool(dev.noInstallPrompt),
+    noNotificationPrompt: bool(dev.noNotificationPrompt),
     pushWithoutContent: bool(dev.pushWithoutContent),
     watermark: bool(dev.watermark),
     noOffline: bool(dev.noOffline),
@@ -556,6 +576,12 @@ export function sanitizeOrganisationPartial(raw: unknown): DeepPartial<Organisat
 
   const cal = section('calendars');
   if (cal) assign('calendars', { feeds: sanitizeFeeds(cal.feeds), freeBusyGroup: email(cal.freeBusyGroup) });
+
+  const team = section('teamMailboxes');
+  if (team) assign('teamMailboxes', { enabled: bool(team.enabled) });
+
+  const proof = section('proofreading');
+  if (proof) assign('proofreading', { notice: sanitizeLocaleText(proof.notice) });
 
   return out;
 }

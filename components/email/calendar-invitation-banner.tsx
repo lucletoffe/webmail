@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { answerInvitation } from '@/lib/calendar-rsvp';
+import { answerInvitation, joinAddress, joinedInvitation } from '@/lib/calendar-rsvp';
+import { uninvitedReplier } from '@/lib/calendar-forward';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -19,6 +20,8 @@ import {
   ChevronDown,
   ChevronUp,
   Repeat,
+  Forward,
+  UserPlus,
 } from '@/components/icons';
 import { useTranslations, useLocale } from 'next-intl';
 import { InvitationPrintSync } from '@/lib/print/invitation-print';
@@ -46,7 +49,6 @@ import {
   isFromOrganizerOf,
   storedOrganizerEmail,
   seriesAnswers,
-  extractMethodFromRawIcs,
   type EventSummary,
   type InvitationMethod,
   type InvitationTrustAssessment,
@@ -64,6 +66,7 @@ import { cachedIdentitiesForAccount } from '@/hooks/use-pro-multi-account-identi
 import { useCollectionNames } from "@/hooks/use-collection-names";
 import { resolveTimeZone } from '@/lib/timezone';
 import { buildRecurrenceSummary } from '@/components/calendar/recurrence-editor';
+import { emailKeyFor } from '@/lib/thread-utils';
 
 interface InvitationChangeItem {
   label: string;
@@ -392,22 +395,37 @@ function getMethodIconTone(method: InvitationMethod, actorStatus?: string | null
 
 interface CalendarInvitationBannerProps {
   email: Email;
+  /**
+   * Forward the message (#1797): the composer keeps its invitation part, so
+   * the person it goes to can answer the organiser.
+   */
+  onForward?: () => void;
 }
 
 type BannerState = 'loading' | 'parsed' | 'rsvp-sent' | 'imported' | 'error';
 
-export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProps) {
+export function CalendarInvitationBanner({ email, onForward }: CalendarInvitationBannerProps) {
+  // The reader stays mounted when switching messages. Keep the banner's
+  // local RSVP and UI state tied to its invitation message.
+  return <MessageInvitationBanner key={emailKeyFor(email)} email={email} onForward={onForward} />;
+}
+
+function MessageInvitationBanner({ email, onForward }: CalendarInvitationBannerProps) {
   const shownName = useCollectionNames();
   const t = useTranslations('email_viewer.calendar_invitation');
   const tEvent = useTranslations('ux_pim_event');
   const tCalendar = useTranslations('calendar');
   const tSeries = useTranslations('ux_p2_pim_calx');
   const tTrust = useTranslations('sender_trust');
+  const tForward = useTranslations('calendar_forward');
   const describeError = useCalendarErrorMessage();
   const locale = useLocale();
   const router = useRouter();
   const tRouting = useTranslations('account_routing');
   const activeClient = useAuthStore((s) => s.client);
+  // Who joins an invitation that doesn't list the user (a forwarded one).
+  const primaryIdentity = useAuthStore((s) => s.primaryIdentity);
+  const ownIdentities = useAuthStore((s) => s.identities);
   const getClientForAccount = useAuthStore((s) => s.getClientForAccount);
   const activeLocalAccountId = useAuthStore((s) => s.activeAccountId);
   const viewingAccountId = useEmailStore((s) => s.viewingAccountId);
@@ -514,13 +532,15 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
   const [rsvpStatus, setRsvpStatus] = useState<string | null>(null);
   const [answeredAt, setAnsweredAt] = useState<Date | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [replierAdded, setReplierAdded] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showCalendarPicker, setShowCalendarPicker] = useState(false);
   const [pickerPosition, setPickerPosition] = useState<{ top: number; left?: number; right?: number } | null>(null);
   const pickerTriggerRef = useRef<HTMLButtonElement>(null);
   const [selectedCalendarId, setSelectedCalendarId] = useState<string>('');
-  const [rawIcsMethod, setRawIcsMethod] = useState<InvitationMethod>('unknown');
+  // The raw .ics, for its METHOD line (JMAP drops the Content-Type parameters).
+  const [rawIcs, setRawIcs] = useState<string | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
   // Underlying failure shown under the generic parse error, so "wrong account"
   // or a network failure is distinguishable from an unparsable file.
@@ -567,12 +587,7 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
       const parsed = events[0];
       setParsedEvent(parsed);
 
-      if (rawText) {
-        const icsMethod = extractMethodFromRawIcs(rawText);
-        if (icsMethod !== 'unknown') {
-          setRawIcsMethod(icsMethod);
-        }
-      }
+      setRawIcs(rawText);
 
       setState('parsed');
 
@@ -628,8 +643,7 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
     };
   }, [showCalendarPicker]);
 
-  const detectedMethod = parsedEvent && attachment ? getInvitationMethod(parsedEvent, { email, attachment }) : 'unknown';
-  const method = detectedMethod !== 'unknown' ? detectedMethod : rawIcsMethod;
+  const method = parsedEvent && attachment ? getInvitationMethod(parsedEvent, { email, attachment, rawIcs }) : 'unknown';
   const isCancellation = method === 'cancel';
 
   const seriesUid = isSeriesInvitation(parsedEvent) ? parsedEvent?.uid ?? null : null;
@@ -701,6 +715,16 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
 
   loadSharedCopyRef.current = loadSharedCopy;
 
+  /** Finds the invitation's copy in the user's own calendar on the server and adds it to the store. */
+  async function loadOwnCopy(uid: string): Promise<CalendarEvent | null> {
+    if (!client) return null;
+    const found = (await client.queryCalendarEvents({ uid })).find((e) => e.uid === uid && !e.recurrenceId && !e.isShared) ?? null;
+    if (found) {
+      useCalendarStore.setState((s) => (s.events.some((e) => e.id === found.id) ? s : { events: [...s.events, found] }));
+    }
+    return found;
+  }
+
   // The copy in the account the message belongs to. For the user's own
   // mailbox that is their own calendar: a calendar shared with them by
   // someone invited too holds that person's copy under the same uid, and
@@ -733,6 +757,8 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
       && !participantForUser.participant.roles.attendee
     : false;
   const myParticipant = participantForUser && !isOnlyOrganizer ? participantForUser : null;
+  // The organizer marked the user as not required (ROLE=OPT-PARTICIPANT).
+  const userIsOptional = !!myParticipant?.participant.roles?.optional;
 
   const currentRsvp = rsvpStatus
     || myParticipant?.participant.participationStatus
@@ -866,9 +892,13 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
         calendarId: calId,
         sharedMailAccount,
         answerOptions,
+        // Not listed (a forwarded invitation): join with the address it came to.
+        joinAs: otherLogin ? undefined : joinAddress(email, [primaryIdentity, ...ownIdentities].filter((i) => i != null)),
         resolveExisting: () => (existingEvent
           ? resolveExistingEventForRsvp()
           : parsedEvent.uid ? loadSharedCopy(parsedEvent.uid) : Promise.resolve(null)),
+        // The copy just added, when the calendar hasn't loaded its dates.
+        findImported: (uid) => (sharedMailAccount ? loadSharedCopy(uid) : loadOwnCopy(uid)),
       }, status);
       // 'stopped': a plugin stopped it and said why; keep the old answer.
       if (outcome === 'answered') {
@@ -1053,12 +1083,48 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
     existingEvent
     || userIsOrganizer
     || (participationLabel && myParticipant)
+    || userIsOptional
     || actionNotice
     || (parsedEvent?.status && parsedEvent.status !== 'confirmed')
   );
 
+  // Someone the invitation was forwarded to answered: the organiser may add
+  // them. Only for an answer that is theirs, checked like any reply.
+  const replier = client && supportsCalendar && !sharedMailAccount && !otherLogin
+    && trustAssessment?.level === 'trusted' && !existingEvent?.recurrenceId && !replierAdded
+    ? uninvitedReplier(existingEvent, parsedEvent, method, identityEmails)
+    : null;
+
+  const handleAddReplier = async () => {
+    if (!client || !replier || isProcessing) return;
+    setActionNotice(null);
+    setActionError(null);
+    setIsProcessing(true);
+    try {
+      const target = await resolveExistingEventForRsvp();
+      if (!target) {
+        setActionError(t('action_failed'));
+        return;
+      }
+      const { participants } = joinedInvitation(target, replier, replier.status);
+      if (await updateEvent(client, target.id, { participants }, true)) {
+        setReplierAdded(true);
+        setActionNotice(tForward('added'));
+      }
+    } catch (err) {
+      setActionError(describeError(err, t('action_failed')));
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // A meeting the user is invited to, or organises, goes on as it came.
+  const canForward = Boolean(onForward) && method === 'request' && !isCancellation && !email.keywords?.$draft;
+
   const showActionsRow = showDetails && (
-    canRespond
+    canForward
+    || replier
+    || canRespond
     || (supportsCalendar && !existingEvent && allowsImport && !isResponseOnly && !isCancellation)
     || canApplyProposal
     || (supportsCalendar && (existingEvent || parsedEvent))
@@ -1128,7 +1194,8 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
           </div>
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            {parsedEvent?.sequence != null && parsedEvent.sequence > 0 && (
+            {/* A reply or proposal carries the event's sequence too: it is no update (#1755). */}
+            {!isResponseOnly && parsedEvent?.sequence != null && parsedEvent.sequence > 0 && (
               <span className="rounded-full bg-muted px-2 py-0.5 text-[0.625rem] font-medium text-muted-foreground whitespace-nowrap">
                 {t('event_updated', { sequence: parsedEvent.sequence })}
               </span>
@@ -1225,6 +1292,11 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
                 {t('your_response', { status: participationLabel })}
               </span>
             )}
+            {userIsOptional && (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[0.6875rem] font-medium text-muted-foreground" data-testid="invitation-optional">
+                {t('optional_role')}
+              </span>
+            )}
             {actionNotice && (
               <span className="rounded-full bg-success/15 px-2 py-0.5 text-[0.6875rem] font-medium text-success">
                 {actionNotice}
@@ -1234,12 +1306,13 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
         )}
 
         {/* Info / actor messages */}
-        {showDetails && (bannerInfo || declinedInfo || actorMessage || actorSummary?.participationComment) && (
+        {showDetails && (bannerInfo || declinedInfo || actorMessage || replier || actorSummary?.participationComment) && (
           <div className="space-y-0.5 text-xs text-muted-foreground">
             {bannerInfo && <p className="leading-relaxed">{bannerInfo}</p>}
             {declinedInfo && <p className="leading-relaxed" data-testid="invitation-declined-occurrences">{declinedInfo}</p>}
             {cancellationOutdated && <p className="leading-relaxed">{t('cancel_outdated')}</p>}
             {actorMessage && <p>{actorMessage}</p>}
+            {replier && <p data-testid="invitation-replier-not-invited">{tForward('not_invited', { name: replier.name || replier.email })}</p>}
             {actorSummary?.participationComment && (
               <p className="italic">{t('actor_note', { comment: actorSummary.participationComment })}</p>
             )}
@@ -1424,6 +1497,29 @@ export function CalendarInvitationBanner({ email }: CalendarInvitationBannerProp
             >
               <CalendarCheck className="w-3.5 h-3.5" />
               {t('apply_proposal')}
+            </button>
+          )}
+
+          {replier && (
+            <button
+              onClick={handleAddReplier}
+              disabled={isProcessing}
+              data-testid="invitation-add-replier"
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-3 py-1.5 rounded-md border border-border hover:bg-muted transition-colors min-h-[36px] disabled:opacity-50"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              {tForward('add_replier', { name: replier.name || replier.email })}
+            </button>
+          )}
+
+          {canForward && (
+            <button
+              onClick={onForward}
+              data-testid="invitation-forward"
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-3 py-1.5 rounded-md border border-border hover:bg-muted transition-colors min-h-[36px]"
+            >
+              <Forward className="w-3.5 h-3.5" />
+              {tForward('menu')}
             </button>
           )}
 

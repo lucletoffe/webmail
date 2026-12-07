@@ -7,6 +7,7 @@ import {
 import { forwardedClientHeaders } from '@/lib/auth/client-address';
 import { observeUpstream } from '@/lib/metrics/upstream';
 import { desktopRedirectRefused } from '@/lib/desktop/server-redirect';
+import { serverSideJmapUrl } from '@/lib/stalwart/internal-url';
 
 const VERIFY_TIMEOUT_MS = 10000;
 const MAX_REDIRECTS = 3;
@@ -166,6 +167,11 @@ export interface VerifyJmapAuthOptions {
    * password against that client rather than against the webmail.
    */
   clientIp?: string;
+  /**
+   * More headers for the session request, for a trusted server only: the
+   * login grant of an extra-only server (lib/auth/extra-account.ts).
+   */
+  extraHeaders?: Record<string, string>;
 }
 
 /**
@@ -356,7 +362,9 @@ async function fetchIdentityEmails(
         ...forwardedClientHeaders(options.clientIp),
       },
       body: JSON.stringify({
-        using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'],
+        // Identity methods belong to the submission capability (RFC 8621
+        // section 1.3.2); Stalwart answers unknownMethod without it (#1643).
+        using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission'],
         methodCalls: [['Identity/get', { accountId, ids: null }, '0']],
       }),
       signal: controller.signal,
@@ -367,7 +375,7 @@ async function fetchIdentityEmails(
     const response = await observeUpstream('stalwart', async (trace) => {
       const init = { ...requestInit, headers: { ...requestInit.headers, ...trace } };
       return options.trusted
-        ? await fetch(apiUrl, { ...init, redirect: 'manual' })
+        ? await fetch(serverSideJmapUrl(apiUrl), { ...init, redirect: 'manual' })
         : await fetchPublicUrl(apiUrl, init);
     });
     if (!response.ok) {
@@ -435,17 +443,23 @@ async function fetchVerifiedSession(
 
       const requestInit = {
         method: 'GET',
-        headers: { Authorization: authHeader, ...forwardedClientHeaders(options.clientIp) },
+        headers: {
+          Authorization: authHeader,
+          ...forwardedClientHeaders(options.clientIp),
+          ...(options.trusted ? options.extraHeaders : undefined),
+        },
         signal: controller.signal,
       };
       // Untrusted (user-supplied) endpoints connect through the rebinding-safe
       // fetch so the address validated above is the one the socket uses.
-      // Admin-configured servers may legitimately live on private addresses.
+      // Admin-configured servers may legitimately live on private addresses,
+      // and may have an internal address for this server (#1294). Redirects
+      // still resolve against the public URL and are mapped again.
       const target = currentUrl;
       response = await observeUpstream('stalwart', async (trace) => {
         const init = { ...requestInit, headers: { ...requestInit.headers, ...trace } };
         return options.trusted
-          ? await fetch(target, { ...init, redirect: 'manual' })
+          ? await fetch(serverSideJmapUrl(target), { ...init, redirect: 'manual' })
           : await fetchPublicUrl(target, init);
       });
 

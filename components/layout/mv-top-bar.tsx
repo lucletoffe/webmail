@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarEvent,
+  ListTodo,
   Folder,
   Grid3x3,
   Users,
@@ -37,6 +38,7 @@ import { useSettingsStore } from "@/stores/settings-store";
 import { useAccountStore } from "@/stores/account-store";
 import { AccountSwitcher } from "@/components/layout/account-switcher";
 import { SidebarAppIcon } from "@/components/layout/sidebar-app-icon";
+import { SidebarAppBadge, useSidebarAppBadges } from "@/components/layout/sidebar-app-badge";
 import { SearchBox, type ContactSearchField } from "@/components/search/search-box";
 import { PluginActions } from "@/components/plugins/plugin-actions";
 import { usePluginPages, pluginPageHref, isPluginPageActive } from "@/hooks/use-plugin-pages";
@@ -142,11 +144,16 @@ export function MvTopBar({
   const client = useAuthStore((s) => s.client);
   const { supportsCalendar } = useCalendarStore(useShallow((state) => ({ supportsCalendar: state.supportsCalendar })));
   const calendarEnabled = usePolicyStore((s) => s.isFeatureEnabled("calendarEnabled"));
+  // Tasks as their own app (#1698), as the rail has them.
+  const tasksAppChosen = useSettingsStore((s) => s.enableCalendarTasks && s.showTasksApp);
+  const tasksPolicyEnabled = usePolicyStore((s) => s.isFeatureEnabled("calendarTasksEnabled"));
+  const tasksAppShown = tasksAppChosen && tasksPolicyEnabled;
   const contactsEnabled = usePolicyStore((s) => s.isFeatureEnabled("contactsEnabled"));
   const filesEnabled = usePolicyStore((s) => s.isFeatureEnabled("filesEnabled"));
   // The same gate the navigation rail puts on its "add app" button.
   const sidebarAppsEnabled = usePolicyStore((s) => s.isFeatureEnabled("sidebarAppsEnabled"));
   const sidebarApps = useResolvedSidebarApps();
+  const appBadge = useSidebarAppBadges();
   const pluginPages = usePluginPages();
   const isStalwartAdmin = useStalwartAdmin();
   const hasUpdate = useUpdateStore(selectHasUpdate);
@@ -183,6 +190,9 @@ export function MvTopBar({
     { id: "mail", icon: Mail, label: t("mail"), href: "/" },
     ...(supportsCalendar && calendarEnabled
       ? [{ id: "calendar", icon: CalendarEvent, label: t("calendar"), href: "/calendar" }]
+      : []),
+    ...(supportsCalendar && calendarEnabled && tasksAppShown
+      ? [{ id: "tasks", icon: ListTodo, label: t("tasks"), href: "/tasks" }]
       : []),
     ...((client?.supportsContacts() ?? false) && contactsEnabled
       ? [{ id: "contacts", icon: Users, label: t("contacts"), href: "/contacts" }]
@@ -417,8 +427,13 @@ export function MvTopBar({
                         "flex flex-col items-center gap-1.5 rounded-lg py-3 px-1 text-center transition-colors hover:bg-muted",
                         activeAppId === app.id && "bg-muted"
                       )}
+                      aria-label={appBadge(app).label}
+                      title={appBadge(app).stateText}
                     >
-                      <SidebarAppIcon app={app} className="w-6 h-6 text-muted-foreground" />
+                      <span className="relative">
+                        <SidebarAppIcon app={app} className="w-6 h-6 text-muted-foreground" />
+                        <SidebarAppBadge mark={appBadge(app).mark} placement="icon" />
+                      </span>
                       <span className="text-xs truncate max-w-full">{app.name}</span>
                     </button>
                   );

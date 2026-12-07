@@ -99,7 +99,7 @@ function extractMethodFromContentType(value?: string | null): InvitationMethod {
  * VCALENDAR data as a reliable fallback.
  */
 export function extractMethodFromRawIcs(rawText: string): InvitationMethod {
-  const match = rawText.match(/^METHOD:(\S+)/m);
+  const match = rawText.match(/^METHOD(?:;[^:\r\n]*)?:[ \t]*([A-Za-z-]+)/im);
   return match ? normalizeInvitationMethod(match[1]) : 'unknown';
 }
 
@@ -236,7 +236,7 @@ export function storedOrganizerEmail(events: readonly Partial<CalendarEvent>[]):
 }
 
 /** What the trust assessment reads of the message. */
-type TrustEmail = Pick<Email, 'from' | 'authenticationResults' | 'authenticationResultsOnReceipt'> & Partial<Pick<Email, 'keywords' | 'headers'>>;
+type TrustEmail = Pick<Email, 'from' | 'authenticationResults' | 'authenticationResultsOnReceipt'> & Partial<Pick<Email, 'keywords' | 'headers' | 'authenticationResultsIgnored'>>;
 
 /**
  * Whether the server's checks tie the message to its From domain. Only an
@@ -408,16 +408,35 @@ export function findCalendarAttachment(email: Email): Attachment | null {
   return null;
 }
 
+/**
+ * The iTIP method of an invitation message. The method the sender stated wins:
+ * the MIME part's method parameter, then the .ics METHOD (as CalendarEvent/parse
+ * reports it, or read from the raw file). Only without one is it guessed from
+ * the participants, which misreads a reply whose attendee has no roles, as
+ * Stalwart sends it (#1688).
+ */
 export function getInvitationMethod(
   event: Partial<CalendarEvent>,
   options?: {
     email?: Pick<Email, 'headers' | 'attachments' | 'textBody' | 'htmlBody'>;
     attachment?: Pick<Attachment, 'type'> | null;
+    /** The raw .ics text, for its METHOD line. */
+    rawIcs?: string | null;
   }
 ): InvitationMethod {
   const explicitMethod = getMethodFromEmail(options?.email, options?.attachment);
   if (explicitMethod !== 'unknown') {
     return explicitMethod;
+  }
+
+  const parsedMethod = normalizeInvitationMethod(event.method);
+  if (parsedMethod !== 'unknown') {
+    return parsedMethod;
+  }
+
+  const rawMethod = options?.rawIcs ? extractMethodFromRawIcs(options.rawIcs) : 'unknown';
+  if (rawMethod !== 'unknown') {
+    return rawMethod;
   }
 
   if (event.status === 'cancelled') {
@@ -452,7 +471,8 @@ export function getInvitationMethod(
  * several domains hands mail between them over the same way (#1593). The
  * missing header stays the condition, so a listed domain hosted elsewhere,
  * whose mail arrives on port 25, is still checked. A message with a header
- * that was not written on receipt is not internal, and its pass does not
+ * that was not written on receipt, or one left out as another server's
+ * (authenticationResultsIgnored), is not internal, and its pass does not
  * verify it (hasVerifiedAuthentication). Neither is a message from an
  * imported file: it was not handed in here.
  */
@@ -474,7 +494,7 @@ export function getInvitationTrustAssessment(
   const authenticationFailure = hasAuthenticationFailure(email, verifiedAuthentication);
   const senderMismatch = Boolean(senderEmail && expectedEmail && senderEmail !== expectedEmail);
   const senderDomain = senderEmail?.split('@').pop();
-  const internal = Boolean(email && !email.authenticationResults && !isImportedMessage(email) && senderDomain
+  const internal = Boolean(email && !email.authenticationResults && !email.authenticationResultsIgnored && !isImportedMessage(email) && senderDomain
     && (ownAddresses.some((address) => address.toLowerCase().split('@').pop() === senderDomain)
       || internalMailDomains.some((domain) => senderDomain === domain || senderDomain.endsWith(`.${domain}`))));
   const expectsAuthenticatedTransport = method !== 'unknown' && !internal;
@@ -897,16 +917,17 @@ export function findParticipantByEmail(
     if (p.email?.toLowerCase() === lowerEmail) {
       return { id, participant: p };
     }
-    // Stalwart uses calendarAddress (mailto:...) instead of email/sendTo
+    // Stalwart uses calendarAddress (mailto:...) instead of email/sendTo;
+    // Outlook and Exchange write the scheme as MAILTO:.
     if (p.calendarAddress) {
-      const addr = p.calendarAddress.replace('mailto:', '').toLowerCase();
+      const addr = p.calendarAddress.replace(/^mailto:/i, '').toLowerCase();
       if (addr === lowerEmail) {
         return { id, participant: p };
       }
     }
     if (p.sendTo) {
       for (const addr of Object.values(p.sendTo)) {
-        if (addr.replace('mailto:', '').toLowerCase() === lowerEmail) {
+        if (addr.replace(/^mailto:/i, '').toLowerCase() === lowerEmail) {
           return { id, participant: p };
         }
       }

@@ -79,6 +79,44 @@ describe('plain-text mail', () => {
   });
 });
 
+// A link to an admin inline app opens it in its pane, at that address.
+describe('plain-text mail, a link to a sidebar app', () => {
+  it('opens the admin app at the link, and a Ctrl+click as before', async () => {
+    const { usePolicyStore } = await import('@/stores/policy-store');
+    const { useSidebarAppFramesStore } = await import('@/stores/sidebar-app-frames-store');
+    const policy = usePolicyStore.getState().policy;
+    usePolicyStore.setState({ policy: { ...policy, defaultSidebarApps: [
+      { id: 'chat', name: 'Chat', url: 'https://chat.example.com/', icon: 'Globe', openMode: 'inline', showOnMobile: false },
+    ] } });
+    let shownApp: { src?: string } | null = null;
+    useSidebarAppFramesStore.setState({ frames: [], shown: null, hosts: [{ id: 3, show: (app) => { shownApp = app; } }] });
+    try {
+      const { container } = await open(message('text/plain', 'See https://chat.example.com/team/pl/abc'));
+      const link = container.querySelector('[data-plugin-source="email-body"] a') as HTMLAnchorElement;
+      expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+      expect(shownApp).toBeNull();
+      expect(fireEvent.click(link)).toBe(false);
+      await waitFor(() => expect(shownApp?.src).toBe('https://chat.example.com/team/pl/abc'));
+      expect(open$).not.toHaveBeenCalled();
+    } finally {
+      usePolicyStore.setState({ policy });
+      useSidebarAppFramesStore.setState({ frames: [], shown: null, hosts: [] });
+    }
+  });
+});
+
 // The body iframe's middle-click (jsdom doesn't load srcdoc, so the viewer
 // never wires it here) is covered by the conversation view's test of the
 // same handler and by integration/tests/22-ent-plugins.spec.ts.
+
+describe('HTML mail', () => {
+  // Safari never runs the frame's click listener; a link that reached the
+  // frame with its address opened it past the link check. The addresses
+  // come in only once the gate is wired (lib/email-frame-links.ts).
+  it('hands the body frame no link address before the gate is wired', async () => {
+    const { container } = await open(message('text/html', '<p>Hi</p><a id="web" href="https://site.example/a">web</a><a id="app" href="/settings">app</a>'));
+    const srcdoc = container.querySelector('iframe')?.getAttribute('srcdoc') ?? '';
+    expect(srcdoc).toContain('id="web"');
+    expect(srcdoc).not.toMatch(/<a\b[^>]*\shref=/);
+  });
+});

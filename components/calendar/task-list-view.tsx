@@ -2,8 +2,8 @@
 
 import { useMemo, useCallback, useId, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { parseISO, isBefore, isTomorrow } from "date-fns";
-import { displayNow, isDisplayToday } from "@/lib/timezone";
+import { parseISO, isBefore } from "date-fns";
+import { displayNow, isDisplayToday, isDisplayTomorrow } from "@/lib/timezone";
 import { Check, Flag, CalendarDays, ListTodo, Plus, X } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import type { CalendarTask, Calendar } from "@/lib/jmap/types";
@@ -14,8 +14,10 @@ import { useDisplayDateFormatter } from "@/hooks/use-display-date-formatter";
 import { useCvdColor } from "@/hooks/use-cvd-color";
 import { useCollectionNames } from "@/hooks/use-collection-names";
 import { parseTaskDue } from "@/lib/task-due-parser";
+import { asListedTask } from "@/lib/calendar-tasks";
 import { useContextMenu } from "@/hooks/use-context-menu";
 import { TaskContextMenu, type TaskDueChoice } from "./task-context-menu";
+import { nestTasks } from "@/lib/task-subtasks";
 
 interface TaskListViewProps {
   tasks: CalendarTask[];
@@ -32,7 +34,12 @@ interface TaskListViewProps {
   /** The lists a task can be moved to. */
   moveLists?: Calendar[];
   onMoveTask?: (task: CalendarTask, calendarId: string) => void;
+  /** Right-click "Add subtask…" (#1048). */
+  onAddSubtask?: (parent: CalendarTask) => void;
 }
+
+// A subtask's row starts further in, one step per level, up to four.
+const DEPTH_INDENT = ["ps-4", "ps-10", "ps-16", "ps-[5.5rem]", "ps-28"];
 
 /**
  * Where a new task goes (pim-8): the first task-only list, else the default
@@ -159,7 +166,7 @@ export function getDueDateLabel(due: string, showWithoutTime: boolean, t: Return
       className: "text-primary",
     };
   }
-  if (isTomorrow(dueDate)) {
+  if (isDisplayTomorrow(dueDate)) {
     return {
       label: t("tasks.due_tomorrow"),
       className: "text-muted-foreground",
@@ -195,7 +202,8 @@ export function filterTasksForList(
   filter: TaskViewFilter,
 ): CalendarTask[] {
   const hidden = new Set(hiddenTaskListIds);
-  let result = tasks.filter(task => {
+  // A series is listed as its first open occurrence.
+  let result = tasks.map(asListedTask).filter(task => {
     const calIds = Object.keys(task.calendarIds ?? {});
     return calIds.length === 0 || calIds.some(id => !hidden.has(id));
   });
@@ -247,6 +255,7 @@ export function TaskListView({
   onSetDue,
   moveLists,
   onMoveTask,
+  onAddSubtask,
 }: TaskListViewProps) {
   const shownName = useCollectionNames();
   const t = useTranslations("calendar");
@@ -259,21 +268,25 @@ export function TaskListView({
     () => filterTasksForList(tasks, hiddenTaskListIds, filter),
     [tasks, hiddenTaskListIds, filter],
   );
+  // Subtasks right under their parent (#1048).
+  const rows = useMemo(() => nestTasks(filteredTasks), [filteredTasks]);
 
   const handleToggle = useCallback((e: React.MouseEvent, task: CalendarTask) => {
     e.stopPropagation();
     onToggleComplete(task);
   }, [onToggleComplete]);
 
+  const rawTask = useCallback((task: CalendarTask) => tasks.find((x) => x.id === task.id) ?? task, [tasks]);
+
   const { contextMenu, openContextMenu, closeContextMenu, menuRef } = useContextMenu<CalendarTask>();
-  const menuTask = contextMenu.data ? tasks.find((x) => x.id === contextMenu.data!.id) ?? contextMenu.data : null;
+  const menuTask = contextMenu.data ? rawTask(contextMenu.data) : null;
 
   // Del on a task (its row has the focus) deletes it, as in Mail and Contacts.
   const handleRowKeyDown = (e: React.KeyboardEvent, task: CalendarTask) => {
     if (e.key !== "Delete" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !onDeleteTask) return;
     e.preventDefault();
     e.stopPropagation();
-    onDeleteTask(task);
+    onDeleteTask(rawTask(task));
   };
 
   if (filteredTasks.length === 0) {
@@ -292,7 +305,7 @@ export function TaskListView({
     <div className="flex-1 overflow-y-auto max-md:pb-20">
       {onQuickCreate && <QuickAddTask onQuickCreate={onQuickCreate} />}
       <div className="divide-y divide-border">
-        {filteredTasks.map(task => {
+        {rows.map(({ task, depth, parent }) => {
           const cal = calendars.find(c => task.calendarIds[c.id]);
           const isCompleted = task.progress === "completed";
           const priorityIcon = getTaskPriorityIcon(task.priority);
@@ -303,11 +316,13 @@ export function TaskListView({
               key={task.id}
               data-menu-row=""
               data-task-id={task.id}
-              onClick={() => onSelectTask(task)}
+              data-task-depth={depth}
+              onClick={() => onSelectTask(rawTask(task))}
               onContextMenu={(e) => openContextMenu(e, task)}
               onKeyDown={(e) => handleRowKeyDown(e, task)}
               className={cn(
-                "flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-muted/50 transition-colors",
+                "flex items-start gap-3 pe-4 py-3 cursor-pointer hover:bg-muted/50 transition-colors",
+                DEPTH_INDENT[Math.min(depth, DEPTH_INDENT.length - 1)],
                 selectedTaskId === task.id && "bg-muted",
               )}
             >
@@ -328,9 +343,10 @@ export function TaskListView({
               {/* Content: a button, so Tab reaches the task and Enter opens it. */}
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); onSelectTask(task); }}
+                onClick={(e) => { e.stopPropagation(); onSelectTask(rawTask(task)); }}
                 className="flex-1 min-w-0 text-start rounded-sm focus-visible:outline-hidden"
               >
+                {parent && <span className="sr-only">{t("tasks.subtask_of", { title: parent.title || t("tasks.no_title") })}</span>}
                 <span className="flex items-center gap-1.5">
                   <span className={cn(
                     "text-sm font-medium truncate",
@@ -372,6 +388,7 @@ export function TaskListView({
           onSetDue={onSetDue ? (choice) => onSetDue(menuTask, choice) : undefined}
           lists={moveLists}
           onMoveTo={onMoveTask ? (calendarId) => onMoveTask(menuTask, calendarId) : undefined}
+          onAddSubtask={onAddSubtask && (!moveLists || moveLists.some((list) => menuTask.calendarIds?.[list.id])) ? () => onAddSubtask(menuTask) : undefined}
           onDelete={onDeleteTask ? () => onDeleteTask(menuTask) : undefined}
         />
       )}

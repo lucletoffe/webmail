@@ -153,6 +153,7 @@ vi.mock('@/lib/plugin-hooks', () => ({
   identityHooks: {
     onSignatureRender: { size: 0, transform: async (value: unknown) => value },
     onIdentitySelect: { size: 0, emit: async () => {} },
+    onSelectReplyIdentity: { size: 0 },
   },
   templateHooks: {
     onTemplateRender: { size: 0, transform: async (value: unknown) => value },
@@ -313,6 +314,26 @@ describe('composer with the @ recipient list', () => {
 
     // The composer's close runs: with no connection here its save fails,
     // which is when it asks.
+    press(editor, 'Escape');
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('save_failed_close');
+  });
+
+  it('lets Escape put down an armed format painter, not close the composer', async () => {
+    const { editor, onClose } = await renderComposer();
+    // Arm the painter on the body's "Hallo" word (1–6).
+    const painter = screen.getByRole('toolbar', { name: 'formatting' })
+      .querySelector<HTMLButtonElement>('[data-toolbar-item="format-painter"]')!;
+    act(() => { editor.commands.setTextSelection({ from: 1, to: 6 }); });
+    fireEvent.click(painter);
+    expect(editor.view.dom.hasAttribute('data-format-painter')).toBe(true);
+
+    press(editor, 'Escape');
+    // The painter went down; the composer stayed.
+    await waitFor(() => expect(editor.view.dom.hasAttribute('data-format-painter')).toBe(false));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    // The next Escape is the composer's again: its save fails here, so it asks.
     press(editor, 'Escape');
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('save_failed_close');
   });

@@ -6,6 +6,7 @@
     "username_placeholder": "user@example.com",
     "password_label": "Password",
     "password_placeholder": "Enter your password",
+    "forgot_password": "Forgot your password?",
     "jmap_server_label": "Server",
     "jmap_server_auto_picked": "Server selected from your email domain.",
     "sign_in": "Sign in",
@@ -23,7 +24,9 @@
       "totp_invalid": "Invalid authentication code. Please check your authenticator app and try again.",
       "oauth_discovery_failed": "SSO is enabled but the identity provider could not be reached. Check your OAuth configuration.",
       "oauth_issuer_mismatch": "Sign-in with this provider is not set up correctly. The administrator has to set its issuer address.",
-      "token_exchange_failed": "Your password and code were accepted, but the mail server refused to start a session for this app. Ask your administrator to check its OAuth client settings."
+      "token_exchange_failed": "Your password and code were accepted, but the mail server refused to start a session for this app. Ask your administrator to check its OAuth client settings.",
+      "login_refused": "The mail server refused this sign-in before checking your code. Ask your administrator to check its OAuth client settings.",
+      "primary_sign_in_required": "Sign in to your main account first. This server can only be added as an extra account."
     },
     "show_password": "Show password",
     "hide_password": "Hide password",
@@ -75,6 +78,19 @@
       "description": "This sign-in page was opened by an app on this device. Your sign-in for {username} will be handed to the app that registered the Bulwark link. Continue only if you started this from the Bulwark mobile app.",
       "confirm": "Hand over to the app",
       "cancel": "Stay in the webmail"
+    },
+    "web_app": {
+      "entry_title": "Enter the code from your browser",
+      "code_label": "Code",
+      "continue": "Continue",
+      "cancel": "Cancel",
+      "start_again": "Start again",
+      "wrong_code": "Wrong code. {count, plural, one {# try} other {# tries}} left.",
+      "not_ready": "Finish signing in in your browser first.",
+      "failed": "Couldn't sign in. Try again.",
+      "expired": "This sign-in has expired.",
+      "display_title": "Enter this code in {app}",
+      "display_warning": "Only enter it in {app} on this device. Never give this code to anyone."
     },
     "oauth_completing": "Completing sign in...",
     "oauth_error": {
@@ -138,6 +154,7 @@
     "filter_values_hint": "To match several values, separate them with commas."
   },
   "sidebar": {
+    "sign_in_again": "Sign in again",
     "close": "Close",
     "compose": "Compose",
     "compose_hint": "Compose (c)",
@@ -158,6 +175,7 @@
     "settings": "Settings",
     "admin": "Admin",
     "files": "Files",
+    "tasks": "Tasks",
     "loading_mailboxes": "Loading mailboxes...",
     "push_connected": "Real-time updates active",
     "push_disconnected": "Real-time updates inactive",
@@ -211,6 +229,7 @@
     "show_fewer_tags": "Show less",
     "folders": "Folders",
     "your_folders": "Your folders",
+    "favorites": "Favourites",
     "create_folder": "Create folder",
     "show_more": "More",
     "show_fewer": "Less",
@@ -239,7 +258,9 @@
     "mv_add_another_account": "Add another account",
     "mv_manage_account": "Manage your account",
     "mv_storage_used": "{percent}% of {total} used",
-    "accessibility": "Accessibility"
+    "accessibility": "Accessibility",
+    "folder_hidden": "Folder hidden. Show it again in Settings › Folders & tags.",
+    "folder_hide_failed": "Couldn't hide the folder."
   },
   "account_unread": {
     "others": "Unread in other accounts: {count}",
@@ -350,7 +371,9 @@
     "sections": {
       "unread": "Unread",
       "everything_else": "Everything else",
-      "unread_empty": "You've read all the messages in your inbox."
+      "unread_empty": "You've read all the messages in your inbox.",
+      "unread_newer": "Newer unread",
+      "unread_older": "Older unread"
     },
     "columns": {
       "from": "From",
@@ -378,6 +401,8 @@
     "replied": "Replied",
     "forwarded": "Forwarded",
     "has_attachment": "Has attachment",
+    "high_importance": "High importance",
+    "low_importance": "Low importance",
     "conversations_range": "{from}–{to, number} of {total, number}",
     "conversations_count": "{count} of {total} conversations",
     "conversations_count_plus": "{count}+ conversations",
@@ -814,7 +839,8 @@
       "event_status_tentative": "Tentative",
       "event_status_cancelled": "Cancelled",
       "expand": "Show details",
-      "collapse": "Hide details"
+      "collapse": "Hide details",
+      "optional_role": "You are an optional attendee"
     },
     "send": "Send",
     "more": "more",
@@ -965,6 +991,50 @@
     "restore_to": "Move back to {folder}",
     "delete_forever": "Delete forever"
   },
+  "team_mailboxes": {
+    "note": "Note",
+    "add_note": "Add note",
+    "field_label": "Note",
+    "placeholder": "Note for your team, @ to mention",
+    "chars_left": "{count, plural, one {# character left} other {# characters left}}",
+    "too_long": "{count, plural, one {Too long by # character} other {Too long by # characters}}",
+    "sending": "Sending…",
+    "save_failed": "Couldn’t save the note.",
+    "retry": "Retry",
+    "full": "This mailbox is full. Ask your admin.",
+    "read_only": "Notes can’t be saved in this mailbox. Ask your admin.",
+    "read_only_member": "You can read notes here but not write them.",
+    "offline": "You’re offline. Notes can be written when you’re back online.",
+    "team_only": "Only your team sees this",
+    "list_label": "Notes",
+    "delete": "Delete note",
+    "note_from": "Note from {name}, {time}",
+    "new_note_from": "New note from {name}",
+    "deleted": "Note deleted",
+    "undo": "Undo",
+    "delete_failed": "Couldn’t delete the note.",
+    "load_failed": "Notes couldn’t be loaded.",
+    "timeline_assigned": "{name} assigned this to {assignee}",
+    "timeline_took": "{name} took this",
+    "timeline_unassigned": "{name} unassigned this",
+    "timeline_unassigned_person": "{name} took {assignee} off this",
+    "timeline_left": "{name} is no longer on this",
+    "timeline_done": "{name} marked this done",
+    "timeline_reopened": "{name} reopened this",
+    "someone": "a team member",
+    "summary_count": "{count, plural, one {# note} other {# notes}}",
+    "summary_latest": "{name}: {text}",
+    "row_count_new": "{count, plural, one {# note, new} other {# notes, new}}",
+    "filter_label": "Filter",
+    "filter_open": "Open",
+    "filter_mine": "Assigned to me",
+    "filter_mentions": "Mentions me",
+    "filter_notes": "With notes",
+    "mention_list": "People in this team",
+    "mentioned_you": "{name} mentioned you in “{subject}”",
+    "mentioned_you_hidden": "You were mentioned in a team mailbox",
+    "show": "Show"
+  },
   "mail_p3_actions": {
     "move_to_inbox": "Move to Inbox",
     "delete_forever_title": "Delete this message forever?",
@@ -1027,6 +1097,7 @@
     "reply_all_to": "Reply all",
     "forward_message": "Forward",
     "from": "From",
+    "from_account": "Account: {name}",
     "to": "To",
     "cc": "Cc",
     "bcc": "Bcc",
@@ -1107,6 +1178,12 @@
     "option_priority_high": "High",
     "option_priority_normal": "Normal",
     "option_priority_low": "Low",
+    "file_in": "File in folder",
+    "file_in_chosen": "File in {folder}",
+    "file_in_hint": "Once sent, your message and the one you're answering go to this folder",
+    "file_in_none": "Don't file",
+    "file_in_failed": "Sent, but it couldn't be filed in {folder}.",
+    "file_in_reply_elsewhere": "Moved the original to {folder}. Your reply stays in Sent, as it went out from another account.",
     "validation": {
       "recipient_required": "Add a recipient to send",
       "body_required": "Write a message or attach a file",
@@ -1123,6 +1200,7 @@
     "show_less": "Show less",
     "send_failed": "Failed to send email",
     "send_offline": "You seem to be offline. The message is still here, send it again once you are back online.",
+    "archive_after_reply_queued": "Your message will be sent when you are back online. The original stays in your Inbox.",
     "send_timeout": "The server stopped responding. Check your Sent folder before sending again — the message may have gone out.",
     "submission_quota": "The server has too many sent-message records for this account. Bulwark removed the ones it could; if this keeps happening, ask your administrator to raise the email submission limit.",
     "submission_limit": "The server refused to send the message because a limit was reached: {reason}",
@@ -1227,9 +1305,11 @@
       "link_text": "Text",
       "link_invalid": "The address can't contain spaces",
       "table": "Table",
+      "format_painter": "Format painter",
       "clear_formatting": "Clear formatting",
       "undo": "Undo",
       "redo": "Redo",
+      "cell_background": "Cell background",
       "add_row_above": "Add row above",
       "add_row_below": "Add row below",
       "add_column_before": "Add column before",
@@ -1293,6 +1373,10 @@
       "plain_text": "[Image: {alt}]"
     }
   },
+  "upload_rate_limit": {
+    "retry_in": "Too many uploads. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+    "retry_later": "Too many uploads. Try again later."
+  },
   "attachment_rename": {
     "rename": "Rename",
     "rename_named": "Rename {name}",
@@ -1312,6 +1396,7 @@
     "from_sub_address": "Use a sub-address…",
     "from_edit_sender": "Edit sender…",
     "shortcut_insert_link": "Insert link",
+    "shortcut_paste_plain": "Paste as plain text",
     "shortcut_save_draft": "Save draft",
     "shortcut_show_cc": "Show Cc",
     "shortcut_show_bcc": "Show Bcc"
@@ -1333,6 +1418,7 @@
     "success": "Success",
     "cancel": "Cancel",
     "save": "Save",
+    "ready_to_save": "Ready to save",
     "delete": "Delete",
     "edit": "Edit",
     "close": "Close",
@@ -1699,6 +1785,7 @@
         "extra_compact": "Extra compact",
         "compact": "Compact",
         "regular": "Regular",
+        "regular_no_avatars": "Regular without avatars",
         "comfortable": "Comfortable"
       },
       "interface_layout": {
@@ -1729,6 +1816,13 @@
         "label": "Account switcher at the top of the sidebar",
         "description": "Show the account switcher above the folders and the round Compose button over the message list. Turn this off to put Compose above the folders instead."
       },
+      "compose_placement": {
+        "label": "Compose button",
+        "description": "Where the Compose button sits on a computer. Phones always show it over the message list.",
+        "floating": "Over the message list",
+        "sidebar": "Top of the folder sidebar",
+        "rail": "Top of the navigation rail"
+      },
       "show_rail_account_list": {
         "label": "Show account avatars on the navigation rail",
         "description": "Display individual account circles at the bottom of the navigation rail for quick switching, with a sign-out button below."
@@ -1742,7 +1836,9 @@
         },
         "include_group": {
           "label": "Include group inboxes",
-          "description": "Also merge shared/group inboxes into the unified view."
+          "description": "Also merge shared/group inboxes into the unified view.",
+          "accounts_label": "Shared mailboxes in the unified mailbox",
+          "accounts_description": "Untick a mailbox you don't read every day. It stays in the sidebar."
         }
       },
       "all_mail": {
@@ -1818,6 +1914,8 @@
       "title": "Email tags",
       "description": "Make tags to sort your messages. The tags are saved with your messages on the server.",
       "add_keyword": "New tag",
+      "sort_az": "Sort A–Z",
+      "sorted": "Tags sorted A–Z",
       "empty": "No tags yet.",
       "label_field": "Display name",
       "label_placeholder": "e.g. Work, Personal, Urgent",
@@ -2019,9 +2117,19 @@
     "email_behavior": {
       "inbox_type": {
         "label": "Inbox type",
-        "description": "Unread first shows your 25 newest unread messages in a section above the rest of the inbox",
+        "description": "Unread first shows your newest unread messages in a section above the rest of the inbox",
         "default": "Default",
         "unread_first": "Unread first"
+      },
+      "unread_section_size": {
+        "label": "Unread messages shown",
+        "description": "How many of your newest unread messages the Unread first section shows",
+        "5": "5 messages",
+        "10": "10 messages",
+        "15": "15 messages",
+        "20": "20 messages",
+        "25": "25 messages",
+        "50": "50 messages"
       },
       "clear_search_on_folder_change": {
         "label": "Clear search when switching folders",
@@ -2036,6 +2144,10 @@
       "request_read_receipt": {
         "label": "Request read receipts by default",
         "description": "Pre-enable the read-receipt request when composing a new message."
+      },
+      "request_dsn": {
+        "label": "Request delivery notifications by default",
+        "description": "Turn on Delivery notification for every message you write, where your mail server offers it."
       },
       "read_receipt_response": {
         "label": "Respond to read-receipt requests",
@@ -2118,7 +2230,11 @@
       },
       "show_attachment_chips": {
         "label": "Show attachments in the list",
-        "description": "Show attached files under each message, to open them from the list. The paperclip shows either way."
+        "description": "Show attached files under each message, to open them from the list. Compact and extra compact rows show only the paperclip."
+      },
+      "show_tag_chips": {
+        "label": "Show tags in the list",
+        "description": "Show tag badges next to the sender or subject in the message list"
       },
       "plain_text_mode": {
         "label": "Plain text only",
@@ -2131,6 +2247,12 @@
       "quick_reply": {
         "label": "Quick reply",
         "description": "Show the quick reply box below messages."
+      },
+      "reply_quote": {
+        "label": "Quoted text in replies",
+        "description": "Collapsed hides the quoted messages behind •••. Expanded shows them in full when you open a reply.",
+        "collapsed": "Collapsed",
+        "expanded": "Expanded"
       },
       "auto_select_reply_identity": {
         "label": "Reply from the address it was sent to",
@@ -2183,7 +2305,7 @@
       },
       "always_light_mode": {
         "label": "Always show emails in light mode",
-        "description": "Render email content in light mode even when the app is in dark mode, avoiding dark mode conversion issues"
+        "description": "Show emails, and the text you write, on a light background even when the app is in dark mode"
       },
       "external_content": {
         "label": "External content",
@@ -2260,6 +2382,10 @@
         "label": "Placeholder warning",
         "description": "Ask for confirmation before sending a message that still has placeholders like [TIME] or [Your Name], template fields left empty, or unfinished text like TODO or TBD."
       },
+      "archive_after_reply": {
+        "label": "Archive after replying",
+        "description": "When you reply to or forward a message in your Inbox, archive it once your message is sent."
+      },
       "recipient_mentions": {
         "label": "Mention recipients with @",
         "description": "Typing @ in the message offers its recipients and inserts the chosen one's first name. Enter or Tab picks the highlighted name."
@@ -2270,6 +2396,10 @@
         "to": "Add to To",
         "cc": "Add to Cc",
         "off": "Only offer recipients"
+      },
+      "shared_sent_recipients": {
+        "label": "Suggest recipients from shared mailboxes",
+        "description": "When you send from a shared mailbox's address, also suggest people that mailbox has written to. Reads recent messages in each shared mailbox's Sent folder when you sign in."
       },
       "hide_inline_image_attachments": {
         "label": "Hide inline images from attachments",
@@ -2285,6 +2415,16 @@
         "off": "Off",
         "seconds": "{seconds} seconds",
         "unsupported": "The current account does not advertise delayed-send support. The setting is still saved for other accounts."
+      },
+      "mark_read_on_reply": {
+        "label": "Mark as read after replying or forwarding",
+        "description": "A message you reply to or forward is marked as read, also when messages are never marked as read on opening."
+      },
+      "message_double_click": {
+        "label": "Double-click a message",
+        "description": "What a double-click on a message in the list does.",
+        "reading_pane": "Open in reading pane",
+        "new_window": "Open in a new window"
       },
       "return_to_list_after_action": {
         "label": "Return to list after delete, archive, move or mark unread",
@@ -2447,6 +2587,9 @@
         "count": "{count, plural, one {# address} other {# addresses}}",
         "empty": "No masked addresses yet.",
         "website": "Website (optional)",
+        "domain": "Domain",
+        "domain_default": "Default domain",
+        "domain_not_allowed": "The server does not allow masked addresses on this domain for your account. Choose another domain.",
         "description": "Description (optional)",
         "no_website": "Not specified",
         "enabled": "Enabled",
@@ -2569,6 +2712,7 @@
         "enable_tooltip": "Enable encryption with this key",
         "configure_title": "Enable encryption with this key",
         "enable_button": "Enable",
+        "in_use": "In use",
         "disable_tooltip": "Disable encryption",
         "disable_title": "Turn off encryption at rest?",
         "disable_message": "New mail is stored without encryption from now on.",
@@ -2782,7 +2926,16 @@
       "error_delete": "Couldn't delete the folder",
       "error_delete_has_children": "Couldn't delete the folder: it still contains subfolders. Delete or move them first.",
       "error_delete_has_email": "Couldn't delete the folder: it still contains emails. Move or delete them first.",
-      "error_role": "Couldn't change the folder role"
+      "error_role": "Couldn't change the folder role",
+      "hide_unsubscribed": {
+        "label": "Hide unsubscribed folders",
+        "description": "Folders you unsubscribe from here or in another app, such as Thunderbird, leave the sidebar. Their mail stays on the server."
+      },
+      "show_folder": "Show in sidebar",
+      "hide_folder": "Hide from sidebar",
+      "show_folder_named": "Show {name} in the sidebar",
+      "hide_folder_named": "Hide {name} from the sidebar",
+      "error_subscription": "Couldn't show or hide the folder."
     },
     "advanced": {
       "debug_mode": {
@@ -2811,7 +2964,9 @@
       },
       "settings_sync": {
         "label": "Settings sync",
-        "description": "Sync your settings across browsers and devices"
+        "description": "Sync your settings across browsers and devices",
+        "replaced": "{count, plural, one {# setting in this browser now follows} other {# settings in this browser now follow}} your account.",
+        "keep_mine": "Use this browser's"
       },
       "sender_favicons": {
         "label": "Sender favicons",
@@ -2996,16 +3151,12 @@
       "loading": "Loading filters...",
       "not_supported": "Your mail server does not support email filters.",
       "rule_name": "Rule name",
-      "rule_name_placeholder": "e.g., Sort newsletters",
       "match_all": "Match all conditions",
       "match_any": "Match any condition",
       "conditions": "Conditions",
       "add_condition": "Add condition",
       "actions": "Actions",
-      "add_action": "Add action",
       "remove_condition": "Remove condition",
-      "remove_action": "Remove action",
-      "stop_processing": "Don't apply later rules",
       "include_spam": "Also move messages marked as spam",
       "attachment_type_placeholder": "e.g. pdf, doc, jpg",
       "value_placeholder_multi": "Value (multiple separated by commas)",
@@ -3015,6 +3166,7 @@
         "from": "From",
         "to": "To",
         "cc": "Cc",
+        "delivered_to": "Delivered to",
         "subject": "Subject",
         "header": "Custom header",
         "size": "Size",
@@ -3064,7 +3216,6 @@
       "condition_value": "Condition value",
       "header_placeholder": "e.g., X-Mailing-List",
       "size_bytes": "Size in bytes",
-      "size_placeholder": "e.g., 1000000",
       "system_managed": "System-managed rule",
       "opaque_warning": "This script was edited outside the visual builder. Only raw Sieve editing is available.",
       "open_sieve_editor": "Open raw Sieve editor",
@@ -3087,7 +3238,6 @@
       "reset_warning": "This will discard the current script and start fresh.",
       "reset_title": "Reset to the visual builder?",
       "confirm_reset": "Reset",
-      "validation_empty_name": "Rule name is required",
       "validation_empty_conditions": "At least one condition with a value is required",
       "validation_empty_actions": "At least one action is required",
       "validation_action_folder": "Select a folder for this action",
@@ -3121,6 +3271,8 @@
       },
       "origin_external": "External",
       "managed_by_tooltip": "Managed by {source}. Edit it in that app, or use the raw Sieve editor.",
+      "server_rules": "Server rules",
+      "server_rules_description": "Your mail host added these. They run before your filters and can't be changed here.",
       "quick_rule_names": {
         "move_sender": "Move from {sender} to {folder}",
         "move_domain": "Move from @{domain} to {folder}",
@@ -3138,8 +3290,6 @@
       "suggest_cc": "Cc {address}",
       "suggest_list": "List-Id",
       "suggest_domain": "@{domain}",
-      "apply_existing": "Also apply to existing messages in this folder",
-      "apply_existing_unsupported": "Only rules that check the sender, recipients, subject or headers, and that move, copy, mark as read, star or tag, can run on existing messages.",
       "period_title": "Date range",
       "period_start": "Start date",
       "period_end": "End date",
@@ -3148,13 +3298,46 @@
       "period_hint": "Applies to messages that arrive during this period. Leave a field empty to keep that end open.",
       "validation_period_empty": "Enter a start or end date for the period",
       "validation_period_invalid": "Enter a valid date with a time for the period, or leave the field empty",
-      "apply_existing_period": "A rule with a period acts only on messages that arrive within it, so it cannot run on existing messages.",
-      "apply_existing_in": "Also apply to the messages already in {folder}",
-      "apply_existing_count": "{count, plural, one {Also apply to the # message already in {folder}} other {Also apply to the # messages already in {folder}}}",
-      "apply_existing_none": "No message in {folder} matches this rule yet.",
       "period_status_scheduled": "scheduled",
       "period_status_active": "active",
-      "period_status_expired": "expired"
+      "period_status_expired": "expired",
+      "editor": {
+        "if": "If",
+        "match_all": "all",
+        "match_any": "any",
+        "of_conditions": "of these conditions apply",
+        "match_type": "Which conditions must apply",
+        "condition_number": "Condition {number}",
+        "comparison": "Comparison",
+        "size_unit": "Unit",
+        "has_attachment": "Has an attachment",
+        "attachment_type": "Attachment of type",
+        "size_units": {
+          "bytes": "bytes",
+          "kb": "KB",
+          "mb": "MB"
+        },
+        "continue_rules": "Continue to apply other rules",
+        "skip_rule": "Skip this rule",
+        "matching": "{count, plural, =0 {No messages match} one {# message matches} other {# messages match}}",
+        "matching_partial": "{count, plural, =0 {No recent messages match} other {#+ messages match}}",
+        "checking": "Looking for matching mail…",
+        "tags": "Tags",
+        "attachment_type_invalid": "Enter a file extension, such as pdf",
+        "action_conflict": "Discard and Reject cannot be combined with Move, Copy or Keep, or with each other",
+        "apply_to": "Apply to",
+        "apply_new": "New mail only",
+        "apply_folder": "New mail and {folder}",
+        "apply_folder_count": "New mail and {folder} ({count})",
+        "apply_all": "New mail and all mail",
+        "apply_all_count": "New mail and all mail ({count})",
+        "applying": "Applying “{name}”…",
+        "trash_title": "Move existing mail to Trash?",
+        "trash_confirm": "{count, plural, one {This moves # existing message to Trash.} other {This moves # existing messages to Trash.}}",
+        "trash_confirm_partial": "{count, plural, =0 {This moves every existing message the rule matches to Trash.} other {This moves #+ existing messages to Trash.}}",
+        "trash_button": "Save and move to Trash",
+        "delivered_to_new_only": "This rule works on new mail only. Delivered mail doesn't keep the address it was delivered to."
+      }
     },
     "templates": {
       "title": "Email templates",
@@ -3383,8 +3566,9 @@
       },
       "reading_width": {
         "label": "Reading width",
-        "description": "Keeps lines in messages to about 80 characters, so your eyes don't have to travel as far.",
+        "description": "Keeps messages from stretching across wide screens, so your eyes don't have to travel as far.",
         "full": "Full width",
+        "centered": "Centered",
         "comfortable": "About 80 characters"
       },
       "reading_mask": {
@@ -3598,6 +3782,7 @@
       "text_size": "font size bigger text larger text zoom",
       "vacation": "autoreply auto-reply automatic reply out of office away vacation holiday",
       "two_factor": "2FA two-factor two-step MFA OTP authenticator one-time code",
+      "dsn": "DSN delivery status notification delivery report delivery receipt",
       "encryption": "S/MIME smime PGP OpenPGP encryption certificate",
       "password": "password change password new password",
       "offline": "offline without connection no internet download mail storage sync",
@@ -3952,15 +4137,19 @@
     "move_to_dialog": "Move to…",
     "go_to_folder": "Go to {folder}",
     "copy_to_account": "Copy to account",
+    "copy_to": "Copy to",
     "remove_from_folder": "Remove from this folder",
     "archive": "Archive",
     "delete": "Delete",
+    "delete_conversation": "Delete conversation",
+    "delete_conversation_forever": "Delete conversation forever",
     "mark_as_spam": "Report spam",
     "not_spam": "Not spam",
     "tag": "Tag",
     "items_selected": "{count} emails selected",
     "forward_as_attachments": "Forward as attachments",
     "edit_draft": "Edit draft",
+    "edit_as_new": "Edit as new",
     "cancel_scheduled_send": "Cancel send",
     "reschedule_send": "Reschedule",
     "cancel_and_edit": "Cancel and edit",
@@ -3975,6 +4164,9 @@
       "block": "{count, plural, one {Block sender} other {Block # senders}}",
       "no_junk": "This account has no Junk folder",
       "create": "Create rule…",
+      "add_sender_to_rule": "Add {sender} to a rule",
+      "sender_already_present": "Already in this rule",
+      "no_rule_fits": "No rules to add to",
       "manage": "Manage rules",
       "senders_count": "{count, plural, one {# sender} other {# senders}}",
       "cross_account": "Select messages from one account",
@@ -3983,9 +4175,41 @@
       "load_failed": "Could not load the rules",
       "none": "No rules yet",
       "new_mail_only": "Only for new messages",
+      "cannot_run": "Only rules that move, copy, mark as read, star, tag or discard can run on existing messages, and only if they don't check the body, Delivered to or a regular expression.",
       "running": "Running \"{name}\" on {folder}…"
     },
     "find_emails_from": "Find emails from {name}"
+  },
+  "team_assign": {
+    "dialog_title": "Assign to",
+    "search_label": "Name or address",
+    "you": "You",
+    "people": "People",
+    "no_one_found": "No one found.",
+    "cancel": "Cancel",
+    "chip_me": "Me",
+    "chip_assigned": "Assigned",
+    "chip_more": "{name} +{count}",
+    "assigned_to": "Assigned to {name}",
+    "assigned_to_you": "Assigned to you",
+    "assigned_unknown": "Assigned to a team member",
+    "done": "Done",
+    "marked_done": "Marked done",
+    "no_longer_assigned": "No longer assigned",
+    "reopened": "Reopened",
+    "change_failed": "Couldn't change the message. Try again.",
+    "assign_to_me": "Assign to me",
+    "assign_to": "Assign to…",
+    "unassign": "Unassign",
+    "mark_done": "Mark done",
+    "reopen": "Reopen",
+    "unassign_me": "Unassign me",
+    "save": "Save",
+    "assignees_changed": "Assignees changed",
+    "unassigned_person": "{name} is no longer assigned",
+    "add_assignee": "Assign",
+    "remove_assignee": "Unassign {name}",
+    "assignees_label": "Assigned to"
   },
   "menuMove": {
     "filter_placeholder": "Find a folder",
@@ -4010,6 +4234,8 @@
     "hide_shared_account": "Hide from sidebar",
     "move_shared_account_up": "Move up",
     "move_shared_account_down": "Move down",
+    "add_to_favorites": "Add to Favourites",
+    "remove_from_favorites": "Remove from Favourites",
     "mute_notifications": "Mute notifications",
     "unmute_notifications": "Unmute notifications",
     "mute_account_notifications": "Mute notifications for this account",
@@ -4019,6 +4245,8 @@
     "mark_all_confirm_message": "Mark every unread message in your personal account as read?",
     "empty_all_confirm_title": "Empty trash for all accounts",
     "empty_all_confirm_message": "Delete {count, plural, one {the message} other {all # messages}} in the Trash of all your accounts forever? You can't undo this.",
+    "empty_all_confirm_shared": "This includes the shared accounts {accounts}.",
+    "empty_all_confirm_kept": "The Trash of {accounts} stays as it is, because you can't delete there.",
     "toast_emptied_all": "Trash emptied across all accounts",
     "toast_error_empty_all_partial": "Trash emptied, but some accounts failed",
     "toast_error_empty_all": "Failed to empty trash",
@@ -4047,7 +4275,8 @@
     "toast_error_delete_has_email": "Folder is not empty. Empty it first.",
     "delete_with_contents_title": "Folder is not empty",
     "delete_with_contents_message": "The folder \"{name}\" still contains {count, plural, one {1 message} other {# messages}}. Delete the folder and all of its messages? This cannot be undone.",
-    "delete_with_contents_confirm": "Delete folder and messages"
+    "delete_with_contents_confirm": "Delete folder and messages",
+    "hide_folder": "Hide from sidebar"
   },
   "mail_p2_folders": {
     "all_folders": "All folders",
@@ -4055,6 +4284,12 @@
     "empty_spam": "Empty Spam",
     "empty_trash_confirm": "Delete {count, plural, one {the message} other {all # messages}} in Trash forever? You can't undo this.",
     "empty_spam_confirm": "Delete {count, plural, one {the message} other {all # messages}} in Spam forever? You can't undo this.",
+    "empty_folder": "Empty folder…",
+    "empty_folder_title": "Empty {folder}?",
+    "empty_folder_confirm_trash": "Move {count, plural, one {the message} other {all # messages}} in {folder} to the Trash?",
+    "empty_folder_confirm_delete": "Delete {count, plural, one {the message} other {all # messages}} in {folder} forever? You can't undo this.",
+    "empty_folder_move": "Move to Trash",
+    "empty_folder_delete": "Delete forever",
     "title_all_accounts": "{name} ({count}, {total} in all accounts)",
     "title_all_accounts_only": "{name} ({total} in all accounts)"
   },
@@ -4144,7 +4379,7 @@
     "return_to_list_follows_layout": "Until you change it, this follows the layout: off when the list and the message are side by side, on otherwise."
   },
   "mail_p3_conv": {
-    "sidebar_account_switcher_description": "Show the account switcher above the folders, with Compose under it. Turn this off to put Compose in its place."
+    "sidebar_account_switcher_description": "Show the account switcher above the folders. Turn this off to switch accounts with your avatar on the navigation rail."
   },
   "mail_p2_conv": {
     "show_message": "Show the message",
@@ -4289,6 +4524,10 @@
     "warning_attachment": "Mentions \"{keyword}\", but no file is attached",
     "warning_placeholders": "Placeholder text that recipients will see:",
     "warning_proofreading": "Open spelling or grammar issues: {count}",
+    "warning_account": "Reply from {sending}, but the message came to {received}",
+    "account_warning_title": "Reply from another account?",
+    "account_warning_message": "This message came to {received}. The reply will be sent from {sending}.",
+    "account_warning_back": "Change the sender",
     "empty_text_title": "Send without text?",
     "empty_text_message": "This message has no text and no attachment. Send it anyway?",
     "scheduled_for": "Scheduled for {when}",
@@ -4375,7 +4614,11 @@
         "resource": "Resource",
         "location": "Location",
         "other": "Other"
-      }
+      },
+      "filter_label": "Show",
+      "filter_all": "All",
+      "filter_people": "People",
+      "filter_groups": "Groups"
     },
     "title": "Contacts",
     "disabled_title": "Contacts is turned off by your administrator",
@@ -4465,6 +4708,7 @@
       "languages": "Languages",
       "categories": "Categories",
       "related_contacts": "Related Contacts",
+      "groups": "Groups",
       "crypto_keys": "Crypto keys",
       "cert_issuer": "Issuer",
       "cert_expires": "Expires",
@@ -4515,6 +4759,8 @@
       "role_label": "Role",
       "language_label": "Language",
       "related_default_label": "Related",
+      "related_unknown": "Unknown contact",
+      "related_remove": "Remove from related contacts",
       "more_actions": "More actions",
       "age_years": "{count, plural, one {1 year old} other {# years old}}",
       "years_since": "{count, plural, one {1 year} other {# years}}"
@@ -4560,6 +4806,9 @@
       "phone_pager": "Pager",
       "phone_video": "Video",
       "phone_text": "Text",
+      "phone_custom": "Custom…",
+      "phone_custom_label": "Custom type",
+      "phone_custom_placeholder": "e.g., Car",
       "organization": "Organization",
       "organization_placeholder": "Company name",
       "department": "Department",
@@ -4890,9 +5139,31 @@
       "end_time": "End time",
       "all_day_event": "All-day event",
       "calendar_select": "Calendar",
+      "show_as": "Show as",
+      "show_as_busy": "Busy",
+      "show_as_free": "Free",
+      "shown_free": "Shown as free",
+      "visibility": "Visibility",
+      "visibility_public": "Public",
+      "visibility_private": "Private",
+      "visibility_secret": "Hidden",
+      "visibility_hint_public": "People you share the calendar with see the details.",
+      "visibility_hint_private": "People you share the calendar with see only the time.",
+      "visibility_hint_secret": "People you share the calendar with don't see the event, and it doesn't block the time.",
+      "visibility_series": "Applies to every occurrence.",
+      "status": "Status",
+      "status_confirmed": "Confirmed",
+      "status_tentative": "Tentative",
+      "status_cancelled": "Cancelled",
+      "color_calendar": "Use calendar color",
+      "overlap": "Overlaps with {title} ({details})",
+      "overlap_plain": "Overlaps with {title}",
+      "overlap_more": "And {count} more",
       "save": "Save",
       "cancel": "Cancel",
-      "color": "Color"
+      "color": "Color",
+      "expand": "Expand",
+      "restore_size": "Restore"
     },
     "participants": {
       "availability": {
@@ -4931,7 +5202,9 @@
       "you_attendee": "You are an attendee",
       "no_participants": "No participants",
       "limit_warning": "More than {max, plural, one {# participant} other {# participants}}, including the organizer: the server may refuse to save this event. An administrator can raise the limit.",
-      "count": "{count, plural, one {# participant} other {# participants}}"
+      "count": "{count, plural, one {# participant} other {# participants}}",
+      "optional": "Optional",
+      "optional_role": "optional"
     },
     "recurrence": {
       "title": "Recurrence",
@@ -5009,6 +5282,16 @@
       "subscription_title": "Unsubscribe from calendar?",
       "confirm": "Delete"
     },
+    "attachments": {
+      "title": "Attachments",
+      "add": "Add file",
+      "remove": "Remove {name}",
+      "download": "Download {name}",
+      "unnamed": "Attachment",
+      "download_failed": "The attachment could not be downloaded.",
+      "upload_failed": "A file could not be uploaded. The event was not saved.",
+      "too_large": "\"{name}\" is larger than the server allows ({max} per file)"
+    },
     "alerts": {
       "title": "Reminders",
       "none": "No reminders",
@@ -5046,6 +5329,10 @@
       "working_days": "Working days",
       "title": "Calendar settings",
       "default_view": "Calendar opens in",
+      "default_event_length": "Default event length",
+      "default_event_length_desc": "How long a new event is when you click a time in the calendar or create one.",
+      "event_length_minutes": "{minutes} minutes",
+      "event_length_hours": "{hours, plural, one {# hour} other {# hours}}",
       "week_starts_on": "Week starts on",
       "time_format": "Time format",
       "default_calendar": "Default calendar",
@@ -5075,6 +5362,8 @@
       "enable_tasks_desc": "Show a tasks view in the calendar for managing to-dos",
       "show_tasks_on_calendar": "Show tasks on calendar",
       "show_tasks_on_calendar_desc": "Display tasks on the month, week and day calendar views",
+      "show_tasks_app": "Tasks as their own app",
+      "show_tasks_app_desc": "Give tasks their own icon in the app bar instead of a view in the calendar",
       "hover_preview": "Event hover preview",
       "hover_preview_desc": "Show a detail popover when hovering over calendar events",
       "hover_preview_instant": "Instant",
@@ -5222,6 +5511,15 @@
       "title": "Calendar management",
       "description": "Create, rename, and customize your calendars. Right-click a calendar in the sidebar to quickly change its color.",
       "description_touch": "Create, rename, and customize your calendars.",
+      "hide_unsubscribed": {
+        "label": "Hide shared calendars you haven't subscribed to",
+        "description": "Calendars others share with you show in Calendar once you subscribe to them in the list below."
+      },
+      "subscribe": "Subscribe",
+      "unsubscribe": "Unsubscribe",
+      "subscribe_named": "Subscribe to {name}",
+      "unsubscribe_named": "Unsubscribe from {name}",
+      "error_subscription": "Couldn't change the subscription",
       "name": "Name",
       "name_placeholder": "Calendar name",
       "color": "Color",
@@ -5346,6 +5644,8 @@
       "cancel": "Cancel",
       "save": "Save",
       "quick_add_placeholder": "Add a task…",
+      "add_subtask": "Add subtask…",
+      "subtask_of": "Subtask of {title}",
       "due_today": "Today",
       "due_tomorrow": "Tomorrow",
       "overdue": "Overdue"
@@ -5385,7 +5685,13 @@
       "results": "{count, plural, one {# event found} other {# events found}}"
     },
     "mini_has_events": "has events",
-    "mini_week_number": "Week {week}"
+    "mini_week_number": "Week {week}",
+    "move_confirm_organizer_title": "Move \"{title}\" to {when}?",
+    "move_confirm_organizer_message": "The attendees get an update and are asked to accept the new time.",
+    "move_confirm_organizer_confirm": "Move and notify",
+    "move_confirm_attendee_title": "Move \"{title}\" in your calendar only?",
+    "move_confirm_attendee_message": "You aren't the organizer. The meeting keeps its time for the organizer and the other attendees, and the organizer's next update overwrites your change.",
+    "move_confirm_attendee_confirm": "Move my copy"
   },
   "ux_pim_calendar": {
     "task_lists": "Task lists",
@@ -5412,7 +5718,12 @@
     "task_list_not_in_calendar": "{name} (task list, not shown in the calendar)",
     "copy_to_account": "Copy to {address}",
     "copied_to_account": "Copied to {address}",
-    "delete_original": "Delete original"
+    "delete_original": "Delete original",
+    "copy_to_calendar": "Copy to calendar…",
+    "copy_to_calendar_title": "Copy to calendar",
+    "copy_to_calendar_hint": "The copy is your own event. Later changes to the original don't reach it.",
+    "copy_button": "Copy",
+    "copied_to_calendar": "Copied to {calendar}"
   },
   "calendar_offline": {
     "split_needs_server": "This change needs a connection to the server. Change only this event for now, or try again when you're back online."
@@ -5479,7 +5790,33 @@
     "answer_for": "Answer for {name}",
     "no_write": "You can see {name}’s invitations but can’t answer for them. Ask them for edit access.",
     "also_invited": "You’re invited too, and this server can’t tell your answer from {name}’s. {name} has to answer this one.",
-    "answered_by": "Answered by {who}"
+    "answered_by": "Answered by {who}",
+    "organizer_owner": "{name} (sent by you)",
+    "organizer_me": "You"
+  },
+  "calendar_forward": {
+    "menu": "Forward…",
+    "heading": "Forwarded invitation",
+    "when": "When: {value}",
+    "where": "Where: {value}",
+    "organizer": "Organizer: {value}",
+    "failed": "The invitation could not be forwarded.",
+    "add_replier": "Add {name} to the meeting",
+    "not_invited": "{name} isn't invited to this meeting. Someone forwarded the invitation to them.",
+    "added": "Added to the meeting"
+  },
+  "calendar_invitations": {
+    "title": "Invitations",
+    "from": "From {name}"
+  },
+  "event_from_mail": {
+    "menu": "Create event…",
+    "link_line": "Email: {link}"
+  },
+  "save_as_template": {
+    "read_failed": "Couldn't read the message. Try again.",
+    "images_dropped": "{count, plural, one {One image couldn't be loaded and was left out.} other {# images couldn't be loaded and were left out.}}",
+    "too_large_to_sync": "This template is larger than the 8 KB the server keeps per template, so it will stay in this browser only."
   },
   "free_busy_share": {
     "button": "Share my free/busy with {group}",
@@ -5590,7 +5927,25 @@
     "unknown_note": "Bulwark only sees busy times in calendars shared with you. For these people it can’t tell free from not shared.",
     "directory_off": "Bulwark can’t look up people on this server. Your administrator can turn on directory queries in Stalwart.",
     "not_looked_up": "Couldn’t look up this address",
-    "found": "Free times found: {count}"
+    "found": "Free times found: {count}",
+    "optional_ignored": "Optional attendees' busy times don't count."
+  },
+  "scheduling_assistant": {
+    "open": "Availability…",
+    "title": "Availability",
+    "description": "Click the grid or drag the event to move it. Drag its end to change the length.",
+    "previous_day": "Previous day",
+    "next_day": "Next day",
+    "you": "You",
+    "everyone": "All attendees",
+    "optional": "Optional",
+    "event": "Event: {time}",
+    "keyboard_hint": "The arrow keys move the event by 15 minutes. With Shift they change its length.",
+    "use_time": "Use this time",
+    "loading": "Loading busy times…",
+    "outside_hours": "Outside working hours",
+    "everyone_free": "Everyone free",
+    "not_checked": "Unknown"
   },
   "share_notifications": {
     "someone": "Someone",
@@ -5714,7 +6069,27 @@
       "calendar": "Calendar",
       "addressBook": "Address book",
       "file": "File"
-    }
+    },
+    "shared_items": "What you share",
+    "stop_sharing": "Stop sharing {item} with {name}",
+    "stop_sharing_title": "Stop sharing {item} with {name}?",
+    "stop_sharing_message": "{name} loses access to {item}. Everything else you share with them stays.",
+    "stop_sharing_confirm": "Stop sharing",
+    "stopped_sharing": "{name} no longer has access to {item}",
+    "stop_sharing_failed": "Couldn't stop sharing {item}"
+  },
+  "saved_searches": {
+    "title": "Saved searches",
+    "save": "Save search",
+    "update": "Update saved search",
+    "name": "Search name",
+    "rename": "Rename saved search",
+    "rename_item": "Rename…",
+    "delete": "Delete saved search",
+    "confirm_delete": "Delete the saved search “{name}”?",
+    "actions": "Actions for {name}",
+    "plugin_filter": "Remove the plugin filter to save this search.",
+    "account_scope": "Open a folder in the active mail account to save a search."
   },
   "advanced_search": {
     "title": "Advanced Search",
@@ -5761,6 +6136,7 @@
     "search": "Search",
     "not_starred": "Not starred",
     "no_attachment": "No attachments",
+    "no_tags": "No tags",
     "any_time": "Any time",
     "past_week": "Past week",
     "past_month": "Past month",
@@ -5884,6 +6260,11 @@
     "zipping": "Preparing {name}",
     "download_canceled": "Download cancelled",
     "zip_error": "Couldn't download {name}",
+    "download_to_folder": "Download to a folder…",
+    "downloading_to_folder": "Downloading to {folder}",
+    "downloaded_to_folder": "{count, plural, one {Saved # file to {folder}.} other {Saved # files to {folder}.}}",
+    "downloaded_to_folder_partial": "Saved {saved} of {total} files to {folder}.",
+    "download_to_folder_failed": "Could not save the files to {folder}.",
     "not_available": "File storage is not available on this server",
     "cancel": "Cancel",
     "create": "Create",
@@ -6642,6 +7023,10 @@
     "malformed_body": "It asks for {label}, but its {param} is missing or malformed. Nothing was opened.",
     "open_app": "Open {name}"
   },
+  "link_gate": {
+    "checking": "Checking the link…",
+    "not_opened": "This link was not opened. You can close this tab."
+  },
   "plugins": {
     "oauth_callback": {
       "completing": "Completing authorization…",
@@ -7009,6 +7394,10 @@
         "title": "Forward your mail",
         "body": "Forward messages from your account with their attachments, without opening the composer. You are asked before the first forward to each address."
       },
+      "ui_notices": {
+        "title": "Show notice panels",
+        "body": "Show a small panel of its own at the bottom of the screen, where the app's messages appear, for example for an incoming call. It doesn't block the page, you can keep typing, and you can close it. Each one names the plugin."
+      },
       "ui_notifications": {
         "title": "Show notifications",
         "body": "Show notifications on your device, or in the app if you haven't allowed them. Each one names the plugin. It also sees the notices the app shows you."
@@ -7036,6 +7425,20 @@
       "intro_password": "{name} wants to use your {label} account. {appName} keeps the password on its server and only sends it to {host}. The plugin never sees it.",
       "intro_password_any": "{name} wants to use your {label} account. {appName} keeps the password on its server and only sends it to the server you enter here. The plugin never sees it.",
       "intro_signin": "{name} wants to sign in to your {label} account. Enter the server here, then sign in on its own page. {appName} keeps the access it gets on its server; the plugin never sees it.",
+      "intro_app_password": "{name} wants to use your account {account}. {appName} creates the app password “{description}” for it on your mail server and keeps it on its own server; the plugin never sees it. You can delete it at any time under Settings → Security.",
+      "rights_heading": "The app password can only:",
+      "right_mail_read": "read your mail",
+      "right_mail_change": "read and change your mail",
+      "right_filters": "set mail filters, which can forward your mail",
+      "right_send": "send mail in your name",
+      "right_calendars_read": "read your calendars",
+      "right_calendars_change": "read and change your calendars",
+      "right_contacts_read": "read your contacts",
+      "right_contacts_change": "read and change your contacts",
+      "right_files_read": "read your files",
+      "right_files_change": "read and change your files",
+      "right_directory": "look up people and their free/busy times",
+      "right_other": "also: {names}",
       "server": "Server address",
       "server_hint": "cloud.example.com",
       "username": "User name",
@@ -7118,6 +7521,12 @@
     "message_list": "Message list",
     "reading_pane": "Reading pane",
     "name_unread": "{name}, {count} unread",
+    "name_count": "{name}, {count}",
+    "app_signed_out": "Signed out of {name}",
+    "app_offline": "No connection to {name}",
+    "app_unknown": "{name}'s count is unknown",
+    "app_silent": "No answer from {name}",
+    "app_sign_in": "Sign in in a new tab",
     "expand_folder": "Expand {name}",
     "collapse_folder": "Collapse {name}",
     "resize_sidebar": "Resize sidebar",
@@ -7181,6 +7590,7 @@
     "close": "Close",
     "unread": "Unread",
     "unread_count": "{count} unread",
+    "dismiss": "Dismiss",
     "level_error": "Error",
     "level_warning": "Warning"
   },
@@ -7312,6 +7722,10 @@
     "action_mark_read": "Mark as read",
     "action_reply": "Reply",
     "reply_placeholder": "Write a reply"
+  },
+  "team_push": {
+    "mentioned_you": "{name} mentioned you in “{subject}”",
+    "mentioned_hidden": "You were mentioned in a team mailbox"
   },
   "structured_mail_calendar": {
     "add_to_calendar": "Add to calendar",
@@ -7699,14 +8113,20 @@
       "added": "Address added.",
       "saved": "Address saved.",
       "deleted": "Address deleted.",
-      "delete_title": "Delete this address?"
+      "delete_title": "Delete this address?",
+      "offer_new_mail": "Offer for new mail. Off: only used to reply to mail sent to this address.",
+      "offer_new_mail_named": "Offer {address} for new mail"
     },
     "signatures": {
       "title": "Signatures",
-      "description": "Added at the end of the messages you write. Each address has its own.",
+      "description": "Added at the end of the messages you write. Each address has its own, or uses the signature of another address.",
       "saved": "Signature saved.",
       "error": "The signature could not be saved. Try again.",
-      "no_addresses": "There is no address to send from yet."
+      "no_addresses": "There is no address to send from yet.",
+      "use_label": "Signature",
+      "own": "Its own signature",
+      "same_as": "Same as {address}",
+      "shared_note": "Uses the signature of {address}. Edit it there."
     },
     "search": {
       "addresses": "identity identities alias aliases sender sender address from address from name",

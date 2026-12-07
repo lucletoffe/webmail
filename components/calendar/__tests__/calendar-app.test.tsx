@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Calendar, CalendarEvent } from '@/lib/jmap/types';
 import { useCalendarStore } from '@/stores/calendar-store';
 import { useAuthStore } from '@/stores/auth-store';
-import { useSettingsStore } from '@/stores/settings-store';
+import { readLocalSettingStamps, useSettingsStore } from '@/stores/settings-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useTaskStore } from '@/stores/task-store';
 import { usePolicyStore } from '@/stores/policy-store';
@@ -545,6 +545,64 @@ describe('CalendarApp dragging', () => {
     await waitFor(() => expect(store.updateEvent).toHaveBeenCalledTimes(2));
     expect(store.updateEvent.mock.calls[1][2]).toMatchObject({ start: '2026-10-12T10:00:00', duration: 'PT1H' });
   });
+
+  // #1752: a drag of a meeting either goes out to its attendees or moves
+  // only the user's copy; both are asked first.
+  const person = (address: string, roles: Record<string, boolean>) => ({
+    '@type': 'Participant', email: address, calendarAddress: `mailto:${address}`, roles, participationStatus: 'accepted',
+  });
+  const meeting = (organizer: string, own: boolean) => makeEvent({
+    organizerCalendarAddress: `mailto:${organizer}`,
+    isOrigin: own,
+    participants: {
+      o: person(organizer, { owner: true }),
+      a: person('bob@example.org', { attendee: true }),
+    } as never,
+  });
+
+  it('asks the organizer before the move goes out to the attendees', async () => {
+    const event = meeting('me@example.com', true);
+    setUp([event], 'month');
+    renderApp();
+
+    dropOnMonthDay(/October 14, 2026/, event);
+    const ask = await screen.findByRole('alertdialog', { name: 'move_confirm_organizer_title' });
+    expect(within(ask).getByText('move_confirm_organizer_message')).toBeInTheDocument();
+    fireEvent.click(within(ask).getByRole('button', { name: 'cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'move_confirm_organizer_title' })).toBeNull());
+    expect(store.updateEvent).not.toHaveBeenCalled();
+
+    dropOnMonthDay(/October 14, 2026/, event);
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'move_confirm_organizer_title' }))
+      .getByRole('button', { name: 'move_confirm_organizer_confirm' }));
+    await waitFor(() => expect(store.updateEvent).toHaveBeenCalledTimes(1));
+    expect(store.updateEvent.mock.calls[0][2]).toMatchObject({ start: '2026-10-14T10:00:00' });
+    expect(store.updateEvent.mock.calls[0][3]).toBe(true);
+  });
+
+  it('tells an attendee that only their copy moves', async () => {
+    const event = meeting('boss@example.org', false);
+    setUp([event], 'month');
+    renderApp();
+
+    dropOnMonthDay(/October 14, 2026/, event);
+    const ask = await screen.findByRole('alertdialog', { name: 'move_confirm_attendee_title' });
+    expect(within(ask).getByText('move_confirm_attendee_message')).toBeInTheDocument();
+    fireEvent.click(within(ask).getByRole('button', { name: 'move_confirm_attendee_confirm' }));
+    await waitFor(() => expect(store.updateEvent).toHaveBeenCalledTimes(1));
+    expect(store.updateEvent.mock.calls[0][3]).toBeUndefined();
+  });
+
+  it('says it in the scope question of a series, not in a second dialog', async () => {
+    const series = { ...meeting('me@example.com', true), recurrenceRules: weekly.recurrenceRules } as CalendarEvent;
+    setUp([series], 'month');
+    renderApp();
+
+    dropOnMonthDay(/October 14, 2026/, series);
+    const scope = await screen.findByRole('dialog', { name: 'edit_title' });
+    expect(within(scope).getByText('move_confirm_organizer_message')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog', { name: 'move_confirm_organizer_title' })).toBeNull();
+  });
 });
 
 describe('CalendarApp task feedback', () => {
@@ -610,6 +668,8 @@ describe('CalendarApp quick editor', () => {
     fireEvent.click(save);
     await waitFor(() => expect(store.createEvent).toHaveBeenCalledTimes(1));
     expect(store.createEvent.mock.calls[0][1]).toMatchObject({ title: '', showWithoutTime: false });
+    // A timed event blocks its time (#1684).
+    expect(store.createEvent.mock.calls[0][1].freeBusyStatus).toBe('busy');
   });
 });
 
@@ -627,6 +687,8 @@ describe('CalendarApp creating in the month view', () => {
     expect(store.createEvent.mock.calls[0][1]).toMatchObject({
       title: 'Holiday', start: '2026-10-15T00:00:00', duration: 'P1D', showWithoutTime: true,
     });
+    // An all-day event starts as free, as in the full editor (#1684).
+    expect(store.createEvent.mock.calls[0][1].freeBusyStatus).toBe('free');
   });
 
   // Usability report 2026-11-04: a drag over the month's days did nothing.
@@ -702,6 +764,19 @@ describe('CalendarApp creating in the month view', () => {
     fireEvent.click(day);
     expect(screen.queryByRole('dialog', { name: 'quick_create.aria_label' })).toBeNull();
     expect(useCalendarStore.getState().viewMode).toBe('day');
+  });
+
+  // The synced view is the one the user picks; a look at one day from the
+  // phone's month view must not move the other devices to Day (#1953).
+  it('does not take a phone tap into a day as a view picked', () => {
+    media.mobile = true;
+    media.desktop = false;
+    setUp([], 'month');
+    const before = readLocalSettingStamps().calendarView;
+    renderApp();
+    fireEvent.click(monthCell(/October 15, 2026/)!);
+    expect(useCalendarStore.getState().viewMode).toBe('day');
+    expect(readLocalSettingStamps().calendarView).toBe(before);
   });
 });
 
@@ -894,6 +969,37 @@ describe('CalendarApp long names', () => {
     useCalendarStore.setState({ calendars: [long] } as never);
     renderApp();
     expect(screen.getByTestId('calendar-item').querySelector('[title]')).toHaveAttribute('title', long.name);
+  });
+});
+
+// #1731: a shared calendar the user hasn't subscribed to leaves the sidebar
+// and the grid while they hide unsubscribed ones.
+describe('CalendarApp unsubscribed shared calendars', () => {
+  const room = {
+    ...calendars[0], id: 'owner:room', originalId: 'room', accountId: 'owner', accountName: 'Owner',
+    name: 'Room 2', isDefault: false, isShared: true, isSubscribed: false,
+  } as Calendar;
+  const offsite = makeEvent({ id: 'e2', uid: 'u2', title: 'Room booking', calendarIds: { 'owner:room': true } });
+
+  function showRoom(hide: boolean) {
+    setUp([makeEvent(), offsite]);
+    useCalendarStore.setState({ calendars: [...calendars, room], selectedCalendarIds: ['cal', 'owner:room'] } as never);
+    useSettingsStore.setState({ hideUnsubscribedCalendars: hide } as never);
+    renderApp();
+  }
+  const listed = () => screen.getAllByTestId('calendar-item').map((el) => el.textContent ?? '');
+
+  it('lists it and its events while the setting is off', () => {
+    showRoom(false);
+    expect(listed().some((text) => text.includes('Room 2'))).toBe(true);
+    expect(screen.getAllByText('Room booking').length).toBeGreaterThan(0);
+  });
+
+  it('leaves it and its events out while the setting is on', () => {
+    showRoom(true);
+    expect(listed().some((text) => text.includes('Room 2'))).toBe(false);
+    expect(screen.queryByText('Room booking')).toBeNull();
+    expect(screen.getAllByText('Standup').length).toBeGreaterThan(0);
   });
 });
 

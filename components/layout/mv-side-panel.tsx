@@ -21,15 +21,17 @@ import { useContactStore, getContactDisplayName, getContactPrimaryEmail } from "
 import { usePolicyStore } from "@/stores/policy-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useTaskStore } from "@/stores/task-store";
+import { asListedTask } from "@/lib/calendar-tasks";
 import { getTimedEventBoundsForDay } from "@/lib/calendar-utils";
 import { requestInternalMailto } from "@/lib/protocol-handlers/mailto";
 import { formatDateTime, cn } from "@/lib/utils";
 import { readableTextOn } from "@/lib/color-transform";
 import { Avatar } from "@/components/ui/avatar";
 import type { CalendarEvent } from "@/lib/jmap/types";
+import { isUnsubscribedShare } from "@/lib/calendar-visibility";
 import { useCvdColor } from "@/hooks/use-cvd-color";
 import { useCloseBesideControls } from "@/hooks/use-close-beside-controls";
-import { PluginSidePanelBody, SidePanelButton, usePluginSidePanel } from "@/components/plugins/plugin-side-panels";
+import { PluginSidePanelBody, SidePanelButton, usePluginSidePanel, useSidePanelWidth } from "@/components/plugins/plugin-side-panels";
 
 export type MvSidePanelId = "calendar" | "tasks" | "contacts";
 
@@ -39,8 +41,10 @@ const HOUR_PX = 48;
  * Mountain View's side panel: the strip of app icons down the right edge
  * that Gmail has, each opening a narrow panel next to the mail - today's
  * calendar, the task list, the address book - without leaving the inbox.
+ * `pluginsOnly` leaves the apps' panels out (a plugin page: they act on
+ * the mail view, which isn't there) and keeps the plugins' side panels.
  */
-export function MvSidePanel() {
+export function MvSidePanel({ pluginsOnly = false }: { pluginsOnly?: boolean } = {}) {
   const t = useTranslations("sidebar");
   const client = useAuthStore((s) => s.client);
   const supportsCalendar = useCalendarStore((s) => s.supportsCalendar);
@@ -51,6 +55,8 @@ export function MvSidePanel() {
   // Plugins' panels (the side-panel slot), their buttons below the apps'.
   // A plugin's panel opening (a click, or the plugin's openPanel) shuts the app's, and the other way round.
   const plugins = usePluginSidePanel(() => setOpen(null));
+  // One width for the apps' and the plugins' panels: they open in the same place.
+  const { width, handle } = useSidePanelWidth();
   const pluginOpen = plugins.entries.find((e) => e.pluginId === plugins.open) ?? null;
   const openApp = (id: MvSidePanelId | null) => {
     if (id) plugins.choose(null);
@@ -61,8 +67,8 @@ export function MvSidePanel() {
     plugins.choose(pluginId);
   };
 
-  const showCalendar = supportsCalendar && calendarEnabled;
-  const showContacts = (client?.supportsContacts() ?? false) && contactsEnabled;
+  const showCalendar = !pluginsOnly && supportsCalendar && calendarEnabled;
+  const showContacts = !pluginsOnly && (client?.supportsContacts() ?? false) && contactsEnabled;
   const showTasks = showCalendar && tasksEnabled;
 
   const buttons: Array<{ id: MvSidePanelId; label: string; icon: typeof CalendarIcon; color: string }> = [
@@ -79,11 +85,13 @@ export function MvSidePanel() {
 
   return (
     <>
+      {(active || pluginOpen) && handle}
       {active && (
         <aside
           data-simple-hide=""
           data-mv-side-panel={active}
-          className="mb-4 me-2 flex w-[300px] shrink-0 flex-col overflow-hidden rounded-2xl bg-background"
+          className="mb-4 me-2 flex shrink-0 flex-col overflow-hidden rounded-2xl bg-background"
+          style={{ width }}
           aria-label={buttons.find((b) => b.id === active)?.label}
         >
           {active === "calendar" && <CalendarPanel onClose={() => setOpen(null)} />}
@@ -95,7 +103,8 @@ export function MvSidePanel() {
         <aside
           data-simple-hide=""
           data-plugin-side-panel={pluginOpen.pluginId}
-          className="mb-4 me-2 flex w-[300px] shrink-0 flex-col overflow-hidden rounded-2xl bg-background"
+          className="mb-4 me-2 flex shrink-0 flex-col overflow-hidden rounded-2xl bg-background"
+          style={{ width }}
           aria-label={pluginOpen.title}
         >
           <PluginSidePanelBody entry={pluginOpen} focusRequest={plugins.focusRequest} onClose={() => plugins.choose(null)} />
@@ -223,8 +232,12 @@ function CalendarPanel({ onClose }: { onClose: () => void }) {
     return paint(event.color || calendars.find((c) => c.id === calId)?.color || "var(--color-primary)");
   };
 
+  // Leaves out the shared calendars the user hasn't subscribed to, as the calendar does (#1731).
+  const hideUnsubscribed = useSettingsStore((s) => s.hideUnsubscribedCalendars);
+  const hiddenShares = hideUnsubscribed ? new Set(calendars.filter(isUnsubscribedShare).map((c) => c.id)) : null;
   const visible = events.filter((e) => {
     const ids = Object.keys(e.calendarIds ?? {});
+    if (hiddenShares?.size && ids.length > 0 && ids.every((id) => hiddenShares.has(id))) return false;
     return selectedCalendarIds.length === 0 || ids.some((id) => selectedCalendarIds.includes(id));
   });
   const timed = visible
@@ -333,7 +346,8 @@ function TasksPanel({ onClose }: { onClose: () => void }) {
     void fetchTasks(client);
   }, [client, calendars.length, fetchCalendars, fetchTasks]);
 
-  const pending = tasks.filter((task) => task.progress !== "completed" && task.progress !== "cancelled");
+  // A series is listed as its first open occurrence.
+  const pending = tasks.map(asListedTask).filter((task) => task.progress !== "completed" && task.progress !== "cancelled");
   const taskCalendar = calendars.find((c) => c.isTasksOnly) ?? calendars[0];
 
   return (

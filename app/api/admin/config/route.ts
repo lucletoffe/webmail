@@ -12,6 +12,7 @@ import { hasSessionSecret } from '@/lib/auth/session-secret';
 import { configReadOnlyResponse } from '@/lib/admin/config-read-only-response';
 import { checkExtensionDirectoryUrl } from '@/lib/admin/directory-url';
 import { parseNoThirdPartyEnv } from '@/lib/third-party-mode';
+import { invalidTrustedAuthservIds } from '@/lib/trusted-authserv';
 
 // Strings that count as "no real secret configured" - used so the dashboard
 // can warn about a placeholder session secret without us ever returning the
@@ -119,6 +120,18 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    // Trusted mail servers are matched exactly: an entry that isn't a
+    // hostname (a wildcard, a typo with a space) would trust nothing.
+    if ('trustedAuthservIds' in updates) {
+      if (typeof updates.trustedAuthservIds !== 'string') {
+        return NextResponse.json({ error: 'trustedAuthservIds must be a comma-separated list of hostnames' }, { status: 400 });
+      }
+      const invalid = invalidTrustedAuthservIds(updates.trustedAuthservIds);
+      if (invalid.length > 0) {
+        return NextResponse.json({ error: `Not a hostname: ${invalid.join(', ')}. List full hostnames, no wildcards.` }, { status: 400 });
+      }
+    }
+
     // Enum keys only accept their declared values; a stray string would
     // otherwise be persisted and fail closed (or open) at the read site.
     for (const [key, value] of Object.entries(updates)) {
@@ -128,6 +141,20 @@ export async function PATCH(request: NextRequest) {
           error: `${key} must be one of: ${mapping.enumValues.join(', ')}`,
         }, { status: 400 });
       }
+    }
+
+    // Bulwark's server sends JMAP requests there (#1294): an http(s) URL or nothing.
+    if ('jmapInternalServerUrl' in updates) {
+      const value = updates.jmapInternalServerUrl;
+      let ok = value === '' || value === null;
+      if (typeof value === 'string' && value.trim()) {
+        try {
+          ok = ['http:', 'https:'].includes(new URL(value.trim()).protocol);
+        } catch {
+          ok = false;
+        }
+      }
+      if (!ok) return NextResponse.json({ error: 'jmapInternalServerUrl must be an http(s) URL' }, { status: 400 });
     }
 
     // Turning off Stalwart admin auto-login without a Bulwark admin password

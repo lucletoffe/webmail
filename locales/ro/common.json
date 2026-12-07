@@ -6,6 +6,7 @@
     "username_placeholder": "user@example.com",
     "password_label": "Parolă",
     "password_placeholder": "Introduceți parola",
+    "forgot_password": "Ați uitat parola?",
     "jmap_server_label": "Server",
     "jmap_server_auto_picked": "Server selectat din domeniul dvs. de e-mail.",
     "sign_in": "Autentificare",
@@ -23,7 +24,9 @@
       "totp_invalid": "Cod de autentificare invalid. Vă rugăm să verificați aplicația de autentificare și să încercați din nou.",
       "oauth_discovery_failed": "SSO este activată, dar furnizorul de identitate nu a putut fi contactat. Verificați configurația OAuth.",
       "oauth_issuer_mismatch": "Autentificarea prin acest furnizor nu este configurată corect. Administratorul trebuie să seteze adresa emitentului (issuer) acestuia.",
-      "token_exchange_failed": "Parola și codul au fost acceptate, dar serverul de e-mail a refuzat să pornească o sesiune pentru această aplicație. Cereți administratorului să verifice setările clientului OAuth."
+      "token_exchange_failed": "Parola și codul au fost acceptate, dar serverul de e-mail a refuzat să pornească o sesiune pentru această aplicație. Cereți administratorului să verifice setările clientului OAuth.",
+      "login_refused": "Serverul de e-mail a refuzat această autentificare înainte de a verifica codul. Cereți administratorului să verifice setările clientului OAuth.",
+      "primary_sign_in_required": "Conectează-te mai întâi la contul principal. Acest server poate fi adăugat doar ca cont suplimentar."
     },
     "show_password": "Afișează parola",
     "hide_password": "Ascunde parola",
@@ -75,6 +78,19 @@
       "description": "This sign-in page was opened by an app on this device. Your sign-in for {username} will be handed to the app that registered the Bulwark link. Continue only if you started this from the Bulwark mobile app.",
       "confirm": "Hand over to the app",
       "cancel": "Stay in the webmail"
+    },
+    "web_app": {
+      "entry_title": "Introdu codul din browser",
+      "code_label": "Cod",
+      "continue": "Continuă",
+      "cancel": "Anulează",
+      "start_again": "Începe din nou",
+      "wrong_code": "Cod greșit. {count, plural, one {A mai rămas # încercare} few {Au mai rămas # încercări} other {Au mai rămas # de încercări}}.",
+      "not_ready": "Termină mai întâi conectarea în browser.",
+      "failed": "Conectarea nu a reușit. Încearcă din nou.",
+      "expired": "Această conectare a expirat.",
+      "display_title": "Introdu acest cod în {app}",
+      "display_warning": "Introdu-l doar în {app} pe acest dispozitiv. Nu da niciodată acest cod nimănui."
     },
     "oauth_completing": "Se finalizează autentificarea...",
     "oauth_error": {
@@ -138,6 +154,7 @@
     "filter_values_hint": "Separați mai multe valori prin virgule."
   },
   "sidebar": {
+    "sign_in_again": "Autentifică-te din nou",
     "close": "Închide",
     "compose": "Compune",
     "compose_hint": "Compune (c)",
@@ -158,6 +175,7 @@
     "settings": "Setări",
     "admin": "Admin",
     "files": "Fișiere",
+    "tasks": "Sarcini",
     "loading_mailboxes": "Se încarcă căsuțele poștale...",
     "push_connected": "Actualizări în timp real active",
     "push_disconnected": "Actualizări în timp real inactive",
@@ -211,6 +229,7 @@
     "show_fewer_tags": "Afișează mai puține",
     "folders": "Dosare",
     "your_folders": "Dosarele tale",
+    "favorites": "Favorite",
     "create_folder": "Creează dosar",
     "show_more": "Mai multe",
     "show_fewer": "Mai puține",
@@ -239,7 +258,9 @@
     "mv_add_another_account": "Adaugă alt cont",
     "mv_manage_account": "Gestionează contul",
     "mv_storage_used": "{percent}% din {total} folosit",
-    "accessibility": "Accesibilitate"
+    "accessibility": "Accesibilitate",
+    "folder_hidden": "Dosar ascuns. Îl puteți afișa din nou în Setări › Dosare și etichete.",
+    "folder_hide_failed": "Dosarul nu a putut fi ascuns."
   },
   "account_unread": {
     "others": "Necitite în alte conturi: {count}",
@@ -350,7 +371,9 @@
     "sections": {
       "unread": "Necitite",
       "everything_else": "Toate celelalte",
-      "unread_empty": "Ai citit toate mesajele din inbox."
+      "unread_empty": "Ai citit toate mesajele din inbox.",
+      "unread_newer": "Necitite mai noi",
+      "unread_older": "Necitite mai vechi"
     },
     "columns": {
       "from": "De la",
@@ -378,6 +401,8 @@
     "replied": "Răspuns",
     "forwarded": "Redirecționat",
     "has_attachment": "Cu atașament",
+    "high_importance": "Importanță ridicată",
+    "low_importance": "Importanță scăzută",
     "conversations_range": "{from}–{to, number} din {total, number}",
     "conversations_count": "{count} din conversațiile de pe {total}",
     "conversations_count_plus": "{count}+ conversations",
@@ -814,7 +839,8 @@
       "event_status_tentative": "Provizoriu",
       "event_status_cancelled": "Anulat",
       "expand": "Afișați detalii",
-      "collapse": "Ascunde detaliile"
+      "collapse": "Ascunde detaliile",
+      "optional_role": "Participarea ta este opțională"
     },
     "send": "Trimite",
     "more": "mai mult",
@@ -965,6 +991,50 @@
     "restore_to": "Mută înapoi în {folder}",
     "delete_forever": "Șterge definitiv"
   },
+  "team_mailboxes": {
+    "note": "Notă",
+    "add_note": "Adaugă nota",
+    "field_label": "Notă",
+    "placeholder": "Notă pentru echipă, @ pentru a menționa",
+    "chars_left": "{count, plural, one {A rămas # caracter} few {Au rămas # caractere} other {Au rămas # de caractere}}",
+    "too_long": "{count, plural, one {Prea lung cu # caracter} few {Prea lung cu # caractere} other {Prea lung cu # de caractere}}",
+    "sending": "Se trimite…",
+    "save_failed": "Nota nu a putut fi salvată.",
+    "retry": "Reîncearcă",
+    "full": "Această căsuță este plină. Cere ajutorul administratorului.",
+    "read_only": "În această căsuță nu se pot salva note. Cere ajutorul administratorului.",
+    "read_only_member": "Aici puteți citi notițe, dar nu le puteți scrie.",
+    "offline": "Ești offline. Vei putea scrie note când revii online.",
+    "team_only": "Doar echipa ta vede asta",
+    "list_label": "Note",
+    "delete": "Șterge nota",
+    "note_from": "Notă de la {name}, {time}",
+    "new_note_from": "Notă nouă de la {name}",
+    "deleted": "Nota a fost ștearsă",
+    "undo": "Anulează",
+    "delete_failed": "Nota nu a putut fi ștearsă.",
+    "load_failed": "Notele nu au putut fi încărcate.",
+    "timeline_assigned": "{name} a atribuit asta lui {assignee}",
+    "timeline_took": "{name} a preluat asta",
+    "timeline_unassigned": "{name} a anulat atribuirea",
+    "timeline_unassigned_person": "{name} a anulat atribuirea către {assignee}",
+    "timeline_left": "{name} nu se mai ocupă de asta",
+    "timeline_done": "{name} a marcat asta ca rezolvat",
+    "timeline_reopened": "{name} a redeschis asta",
+    "someone": "un membru al echipei",
+    "summary_count": "{count, plural, one {# notă} few {# note} other {# de note}}",
+    "summary_latest": "{name}: {text}",
+    "row_count_new": "{count, plural, one {# notă, nouă} few {# note, noi} other {# de note, noi}}",
+    "filter_label": "Filtru",
+    "filter_open": "Deschise",
+    "filter_mine": "Atribuite mie",
+    "filter_mentions": "Mă menționează",
+    "filter_notes": "Cu note",
+    "mention_list": "Persoane din această echipă",
+    "mentioned_you": "{name} te-a menționat în „{subject}”",
+    "mentioned_you_hidden": "Ai fost menționat într-o căsuță de echipă",
+    "show": "Afișează"
+  },
   "mail_p3_actions": {
     "move_to_inbox": "Mută în Primite",
     "delete_forever_title": "Ștergi definitiv acest mesaj?",
@@ -1027,6 +1097,7 @@
     "reply_all_to": "Răspunde tuturor",
     "forward_message": "Redirecționează",
     "from": "De la",
+    "from_account": "Cont: {name}",
     "to": "Către",
     "cc": "Cc",
     "bcc": "Bcc",
@@ -1106,6 +1177,12 @@
     "option_priority_high": "Ridicată",
     "option_priority_normal": "Normală",
     "option_priority_low": "Scăzută",
+    "file_in": "Arhivează în dosar",
+    "file_in_chosen": "Arhivează în {folder}",
+    "file_in_hint": "După trimitere, mesajul tău și cel la care răspunzi ajung în acest dosar",
+    "file_in_none": "Nu arhiva",
+    "file_in_failed": "Trimis, dar nu a putut fi arhivat în {folder}.",
+    "file_in_reply_elsewhere": "Originalul a fost mutat în {folder}. Răspunsul rămâne în Trimise, deoarece a plecat din alt cont.",
     "validation": {
       "recipient_required": "Adăugați un destinatar căruia să îi trimiteți mesajul",
       "body_required": "Scrieți un mesaj sau atașați un fișier",
@@ -1127,6 +1204,7 @@
     "recipients_refused": "Netrimis: serverul a respins {recipients}.",
     "recipients_partly_refused": "Serverul a respins {recipients}. Ceilalți destinatari primesc mesajul.",
     "send_offline": "Se pare că ești offline. Mesajul este încă aici; trimite-l din nou când revii online.",
+    "archive_after_reply_queued": "Mesajul va fi trimis când revii online. Originalul rămâne în Mesaje primite.",
     "formatting": "Formatare",
     "send_recipients_rejected": "Netrimis: serverul a respins toți destinatarii.",
     "send_plugin_failed": "Nu a fost trimis - un plugin care se ocupă de trimitere a eșuat sau a durat prea mult. Verifică dosarul Trimise înainte de a trimite din nou.",
@@ -1225,9 +1303,11 @@
       "link_text": "Text",
       "link_invalid": "Adresa nu poate conține spații",
       "table": "Tabel",
+      "format_painter": "Copiază formatarea",
       "clear_formatting": "Șterge formatarea",
       "undo": "Anulează",
       "redo": "Refă",
+      "cell_background": "Fundalul celulei",
       "add_row_above": "Adaugă rând deasupra",
       "add_row_below": "Adaugă rând dedesubt",
       "add_column_before": "Adaugă coloană înainte",
@@ -1293,6 +1373,10 @@
       "plain_text": "[Imagine: {alt}]"
     }
   },
+  "upload_rate_limit": {
+    "retry_in": "Prea multe încărcări. Încercați din nou peste {minutes, plural, one {# minut} few {# minute} other {# de minute}}.",
+    "retry_later": "Prea multe încărcări. Încercați din nou mai târziu."
+  },
   "attachment_rename": {
     "rename": "Redenumește",
     "rename_named": "Redenumește {name}",
@@ -1312,6 +1396,7 @@
     "from_sub_address": "Folosește o subadresă…",
     "from_edit_sender": "Editează expeditorul…",
     "shortcut_insert_link": "Inserează un link",
+    "shortcut_paste_plain": "Lipește ca text simplu",
     "shortcut_save_draft": "Salvează ciorna",
     "shortcut_show_cc": "Afișează Cc",
     "shortcut_show_bcc": "Afișează Bcc"
@@ -1333,6 +1418,7 @@
     "success": "Succes",
     "cancel": "Anulează",
     "save": "Salvare",
+    "ready_to_save": "Gata de salvare",
     "delete": "Șterge",
     "edit": "Editare",
     "close": "Închide",
@@ -1699,6 +1785,7 @@
         "extra_compact": "Extra compact",
         "compact": "Compact",
         "regular": "Regulat",
+        "regular_no_avatars": "Regulat fără avatare",
         "comfortable": "Confortabil"
       },
       "interface_layout": {
@@ -1729,6 +1816,13 @@
         "label": "Comutator de conturi în partea de sus a barei laterale",
         "description": "Afișează comutatorul de conturi deasupra folderelor și butonul rotund Compune peste lista de mesaje. Dezactivați pentru a pune Compune deasupra folderelor."
       },
+      "compose_placement": {
+        "label": "Butonul Compune",
+        "description": "Unde stă butonul Compune pe un computer. Pe telefon este mereu deasupra listei de mesaje.",
+        "floating": "Deasupra listei de mesaje",
+        "sidebar": "Sus în bara de dosare",
+        "rail": "Sus în bara de navigare"
+      },
       "show_rail_account_list": {
         "label": "Afișați avatarurile conturilor în bara de navigare",
         "description": "Afișați cercurile conturilor individuale în partea de jos a barei de navigare pentru comutarea rapidă, cu un buton de deconectare sub acestea."
@@ -1742,7 +1836,9 @@
         },
         "include_group": {
           "label": "Includeți căsuțele de e-mail de grup",
-          "description": "De asemenea, integrați căsuțele de e-mail partajate/de grup în vizualizarea unificată."
+          "description": "De asemenea, integrați căsuțele de e-mail partajate/de grup în vizualizarea unificată.",
+          "accounts_label": "Cutii partajate în cutia unificată",
+          "accounts_description": "Debifați o cutie pe care nu o citiți zilnic. Rămâne în bara laterală."
         }
       },
       "all_mail": {
@@ -1818,6 +1914,8 @@
       "title": "Etichete de e-mail",
       "description": "Creați etichete pentru a vă sorta mesajele. Etichetele sunt salvate împreună cu mesajele pe server.",
       "add_keyword": "Adăugați etichetă",
+      "sort_az": "Sortați A–Z",
+      "sorted": "Etichetele au fost sortate A–Z",
       "empty": "Încă nu există etichete.",
       "label_field": "Nume afișat",
       "label_placeholder": "de ex. Serviciu, Personal, Urgent",
@@ -2019,9 +2117,19 @@
     "email_behavior": {
       "inbox_type": {
         "label": "Tipul inboxului",
-        "description": "„Întâi necitite” afișează cele mai noi 25 de mesaje necitite într-o secțiune deasupra restului inboxului",
+        "description": "„Întâi necitite” afișează cele mai noi mesaje necitite într-o secțiune deasupra restului inboxului",
         "default": "Implicit",
         "unread_first": "Întâi necitite"
+      },
+      "unread_section_size": {
+        "label": "Mesaje necitite afișate",
+        "description": "Câte dintre cele mai noi mesaje necitite afișează secțiunea „Întâi necitite”",
+        "5": "5 mesaje",
+        "10": "10 mesaje",
+        "15": "15 mesaje",
+        "20": "20 de mesaje",
+        "25": "25 de mesaje",
+        "50": "50 de mesaje"
       },
       "clear_search_on_folder_change": {
         "label": "Șterge căutarea la schimbarea folderului",
@@ -2036,6 +2144,10 @@
       "request_read_receipt": {
         "label": "Solicitați confirmări de citire în mod implicit",
         "description": "Activați în prealabil solicitarea de confirmare de citire atunci când redactați un mesaj nou."
+      },
+      "request_dsn": {
+        "label": "Solicitați notificări de livrare în mod implicit",
+        "description": "Activează notificarea de livrare pentru fiecare mesaj pe care îl scrieți, dacă serverul dvs. de e-mail o oferă."
       },
       "read_receipt_response": {
         "label": "Răspundeți la solicitările de confirmare de citire",
@@ -2120,6 +2232,10 @@
         "label": "Afișează atașamentele în listă",
         "description": "Afișează fișierele atașate sub fiecare mesaj, ca să le puteți deschide direct din listă. Agrafa apare oricum."
       },
+      "show_tag_chips": {
+        "label": "Afișează etichetele în listă",
+        "description": "Afișează etichetele lângă expeditor sau subiect în lista de mesaje"
+      },
       "plain_text_mode": {
         "label": "Numai text simplu",
         "description": "Dezactivați editorul de text formatat și trimiteți toate e-mailurile doar ca text simplu, inclusiv răspunsurile și redirecționările"
@@ -2131,6 +2247,12 @@
       "quick_reply": {
         "label": "Răspuns rapid",
         "description": "Afișează caseta de răspuns rapid sub mesaje."
+      },
+      "reply_quote": {
+        "label": "Textul citat în răspunsuri",
+        "description": "Restrâns ascunde mesajele citate în spatele •••. Extins le afișează complet când deschideți un răspuns.",
+        "collapsed": "Restrâns",
+        "expanded": "Extins"
       },
       "auto_select_reply_identity": {
         "label": "Răspunde de la adresa de la care a fost primit mesajul",
@@ -2183,7 +2305,7 @@
       },
       "always_light_mode": {
         "label": "Afișați întotdeauna e-mailurile în modul luminos",
-        "description": "Afișați conținutul e-mailurilor în modul luminos chiar și atunci când aplicația se află în modul întunecat, evitând astfel problemele de conversie asociate modului întunecat"
+        "description": "Afișați e-mailurile și textul pe care îl scrieți pe fundal luminos, chiar și când aplicația este în modul întunecat"
       },
       "external_content": {
         "label": "Conținut extern",
@@ -2260,6 +2382,10 @@
         "label": "Avertisment pentru substituenți",
         "description": "Cere confirmare înainte de a trimite un mesaj care încă are substituenți precum [TIME] sau [Numele tău], câmpuri de șablon goale sau text neterminat precum TODO sau TBD."
       },
+      "archive_after_reply": {
+        "label": "Arhivează după răspuns",
+        "description": "Când răspunzi la un mesaj din Mesaje primite sau îl redirecționezi, acesta este arhivat după ce mesajul tău este trimis."
+      },
       "recipient_mentions": {
         "label": "Menționează destinatarii cu @",
         "description": "Tastarea @ în mesaj propune destinatarii și inserează prenumele celui ales. Enter sau Tab alege numele evidențiat."
@@ -2270,6 +2396,10 @@
         "to": "Adaugă la Către",
         "cc": "Adaugă la CC",
         "off": "Doar destinatarii"
+      },
+      "shared_sent_recipients": {
+        "label": "Propune destinatari din căsuțele partajate",
+        "description": "Când trimiți de pe adresa unei căsuțe partajate, sunt propuse și persoanele cărora le-a scris acea căsuță. La conectare se citesc mesajele recente din dosarul Trimise al fiecărei căsuțe partajate."
       },
       "hide_inline_image_attachments": {
         "label": "Ascundeți imaginile încorporate din atașamente",
@@ -2285,6 +2415,16 @@
         "off": "Oprit",
         "seconds": "{seconds} secunde",
         "unsupported": "Contul curent nu indică faptul că acceptă trimiterea amânată. Setarea este totuși salvată pentru alte conturi."
+      },
+      "mark_read_on_reply": {
+        "label": "Marchează ca citit când răspund sau redirecționez",
+        "description": "Un mesaj la care răspundeți sau pe care îl redirecționați este marcat ca citit, chiar și când mesajele nu sunt niciodată marcate ca citite la deschidere."
+      },
+      "message_double_click": {
+        "label": "Dublu clic pe un mesaj",
+        "description": "Ce face un dublu clic pe un mesaj din listă.",
+        "reading_pane": "Deschide în panoul de citire",
+        "new_window": "Deschide într-o fereastră nouă"
       },
       "return_to_list_after_action": {
         "label": "Revenire la listă după ștergere, arhivare, mutare sau marcare ca necitit",
@@ -2447,6 +2587,9 @@
         "count": "{count, plural, one {# adresă} few {# adrese} other {# de adrese}}",
         "empty": "Nu există încă adrese mascate.",
         "website": "Site web (opțional)",
+        "domain": "Domeniu",
+        "domain_default": "Domeniu implicit",
+        "domain_not_allowed": "Serverul nu permite adrese mascate pe acest domeniu pentru contul tău. Alege alt domeniu.",
         "description": "Descriere (opțional)",
         "no_website": "Nespecificat",
         "enabled": "Activată",
@@ -2569,6 +2712,7 @@
         "enable_tooltip": "Activați criptarea cu această cheie",
         "configure_title": "Activați criptarea cu această cheie",
         "enable_button": "Activați",
+        "in_use": "În uz",
         "disable_tooltip": "Dezactivați criptarea",
         "disable_title": "Dezactivați criptarea datelor stocate?",
         "disable_message": "E-mailurile noi vor fi stocate de acum fără criptare.",
@@ -2782,7 +2926,16 @@
       "error_delete": "Nu s-a putut șterge folderul",
       "error_delete_has_children": "Nu se poate șterge folderul: acesta conține încă subfoldere. Ștergeți-le sau mutați-le mai întâi.",
       "error_delete_has_email": "Nu se poate șterge folderul: acesta conține încă e-mailuri. Mutați-le sau ștergeți-le mai întâi.",
-      "error_role": "Nu s-a putut actualiza rolul folderului"
+      "error_role": "Nu s-a putut actualiza rolul folderului",
+      "hide_unsubscribed": {
+        "label": "Ascunde dosarele neabonate",
+        "description": "Dosarele de la care vă dezabonați aici sau în altă aplicație, cum ar fi Thunderbird, dispar din bara laterală. Mesajele lor rămân pe server."
+      },
+      "show_folder": "Afișează în bara laterală",
+      "hide_folder": "Ascunde din bara laterală",
+      "show_folder_named": "Afișează {name} în bara laterală",
+      "hide_folder_named": "Ascunde {name} din bara laterală",
+      "error_subscription": "Dosarul nu a putut fi afișat sau ascuns."
     },
     "advanced": {
       "debug_mode": {
@@ -2811,7 +2964,9 @@
       },
       "settings_sync": {
         "label": "Sincronizarea setărilor",
-        "description": "Sincronizați-vă setările între browsere și dispozitive"
+        "description": "Sincronizați-vă setările între browsere și dispozitive",
+        "replaced": "{count, plural, one {# setare din acest browser urmează} few {# setări din acest browser urmează} other {# de setări din acest browser urmează}} acum contul dvs.",
+        "keep_mine": "Folosește-le pe ale acestui browser"
       },
       "sender_favicons": {
         "label": "Favicon-uri ale expeditorului",
@@ -2996,16 +3151,12 @@
       "loading": "Se încarcă filtrele...",
       "not_supported": "Serverul dvs. de e-mail nu acceptă filtre de e-mail.",
       "rule_name": "Numele regulii",
-      "rule_name_placeholder": "de ex., Sortează buletinele informative",
       "match_all": "Îndeplinește toate condițiile",
       "match_any": "Îndeplinește oricare condiție",
       "conditions": "Condiții",
       "add_condition": "Adăugați condiție",
       "actions": "Acțiuni",
-      "add_action": "Adăugare acțiune",
       "remove_condition": "Elimină condiția",
-      "remove_action": "Elimină acțiunea",
-      "stop_processing": "Nu aplicați regulile următoare",
       "include_spam": "Mută și mesajele marcate ca spam",
       "attachment_type_placeholder": "de ex. pdf, doc, jpg",
       "value_placeholder_multi": "Valoare (mai multe valori separate prin virgule)",
@@ -3015,6 +3166,7 @@
         "from": "De la",
         "to": "Către",
         "cc": "Cc",
+        "delivered_to": "Livrat la",
         "subject": "Subiect",
         "header": "Antet personalizat",
         "size": "Dimensiune",
@@ -3064,7 +3216,6 @@
       "condition_value": "Valoarea condiției",
       "header_placeholder": "de ex., X-Mailing-List",
       "size_bytes": "Dimensiune în octeți",
-      "size_placeholder": "de exemplu, 1000000",
       "system_managed": "Regulă gestionată de sistem",
       "opaque_warning": "Acest script a fost editat în afara editorului vizual. Este disponibilă doar editarea directă a fișierului „Sieve”.",
       "open_sieve_editor": "Deschideți editorul de fișiere Sieve în format brut",
@@ -3087,7 +3238,6 @@
       "reset_warning": "Aceasta va anula scriptul curent și va începe de la zero.",
       "reset_title": "Reveniți la editorul vizual?",
       "confirm_reset": "Resetare",
-      "validation_empty_name": "Numele regulii este obligatoriu",
       "validation_empty_conditions": "Este necesară cel puțin o condiție cu o valoare",
       "validation_empty_actions": "Este necesară cel puțin o acțiune",
       "validation_action_folder": "Selectați un dosar pentru această acțiune",
@@ -3121,6 +3271,8 @@
       },
       "origin_external": "Extern",
       "managed_by_tooltip": "Gestionat de {source}. Editați-l în acea aplicație sau utilizați editorul brut Sieve.",
+      "server_rules": "Reguli ale serverului",
+      "server_rules_description": "Le-a adăugat furnizorul dvs. de e-mail. Rulează înaintea filtrelor dvs. și nu pot fi modificate aici.",
       "quick_rule_names": {
         "move_sender": "Mută de la {sender} în {folder}",
         "move_domain": "Mută de la @{domain} în {folder}",
@@ -3138,8 +3290,6 @@
       "suggest_cc": "Cc {address}",
       "suggest_list": "List-Id",
       "suggest_domain": "@{domain}",
-      "apply_existing": "Aplicați și mesajelor care sunt deja în acest dosar",
-      "apply_existing_unsupported": "Doar regulile care verifică expeditorul, destinatarii, subiectul sau antetele și care mută, copiază, marchează ca citit, marchează cu stea sau etichetează pot fi aplicate mesajelor existente.",
       "period_title": "Interval de date",
       "period_start": "Data de începere",
       "period_end": "Data de încheiere",
@@ -3148,13 +3298,46 @@
       "period_hint": "Se aplică mesajelor care sosesc în această perioadă. Lăsați un câmp gol pentru a nu limita acel capăt.",
       "validation_period_empty": "Introduceți o dată de începere sau de încheiere pentru perioadă",
       "validation_period_invalid": "Introduceți o dată validă cu oră pentru perioadă sau lăsați câmpul gol",
-      "apply_existing_period": "O regulă cu perioadă acționează doar asupra mesajelor care sosesc în acea perioadă, deci nu poate fi aplicată mesajelor existente.",
-      "apply_existing_in": "Aplicați și mesajelor care sunt deja în {folder}",
-      "apply_existing_count": "{count, plural, one {Aplicați și # mesajului care este deja în {folder}} few {Aplicați și celor # mesaje care sunt deja în {folder}} other {Aplicați și celor # de mesaje care sunt deja în {folder}}}",
-      "apply_existing_none": "Niciun mesaj din {folder} nu se potrivește încă acestei reguli.",
       "period_status_scheduled": "programată",
       "period_status_active": "activă",
-      "period_status_expired": "expirată"
+      "period_status_expired": "expirată",
+      "editor": {
+        "if": "Dacă este îndeplinită",
+        "match_all": "fiecare",
+        "match_any": "oricare",
+        "of_conditions": "dintre aceste condiții",
+        "match_type": "Ce condiții trebuie îndeplinite",
+        "condition_number": "Condiția {number}",
+        "comparison": "Comparație",
+        "size_unit": "Unitate",
+        "has_attachment": "Are un atașament",
+        "attachment_type": "Atașament de tipul",
+        "size_units": {
+          "bytes": "octeți",
+          "kb": "KB",
+          "mb": "MB"
+        },
+        "continue_rules": "Continuă să aplici celelalte reguli",
+        "skip_rule": "Omite această regulă",
+        "matching": "{count, plural, =0 {Niciun mesaj nu se potrivește} one {Se potrivește # mesaj} few {Se potrivesc # mesaje} other {Se potrivesc # de mesaje}}",
+        "matching_partial": "{count, plural, =0 {Niciun mesaj recent nu se potrivește} other {Se potrivesc #+ mesaje}}",
+        "checking": "Se caută mesajele care se potrivesc…",
+        "tags": "Etichete",
+        "attachment_type_invalid": "Introduceți o extensie de fișier, de exemplu pdf",
+        "action_conflict": "Ignorarea și respingerea nu se pot combina cu mutarea, copierea sau păstrarea și nici între ele",
+        "apply_to": "Aplică la",
+        "apply_new": "Doar corespondența nouă",
+        "apply_folder": "Corespondența nouă și {folder}",
+        "apply_folder_count": "Corespondența nouă și {folder} ({count})",
+        "apply_all": "Corespondența nouă și toată corespondența",
+        "apply_all_count": "Corespondența nouă și toată corespondența ({count})",
+        "applying": "Se aplică „{name}”…",
+        "trash_title": "Mutați corespondența existentă în Coșul de gunoi?",
+        "trash_confirm": "{count, plural, one {Astfel, # mesaj existent este mutat în Coșul de gunoi.} few {Astfel, # mesaje existente sunt mutate în Coșul de gunoi.} other {Astfel, # de mesaje existente sunt mutate în Coșul de gunoi.}}",
+        "trash_confirm_partial": "{count, plural, =0 {Astfel, fiecare mesaj existent care se potrivește regulii este mutat în Coșul de gunoi.} other {Astfel, #+ mesaje existente sunt mutate în Coșul de gunoi.}}",
+        "trash_button": "Salvați și mutați în Coșul de gunoi",
+        "delivered_to_new_only": "Această regulă funcționează doar pentru corespondența nouă. Corespondența livrată nu păstrează adresa la care a fost livrată."
+      }
     },
     "templates": {
       "title": "Șabloane de e-mail",
@@ -3383,8 +3566,9 @@
       },
       "reading_width": {
         "label": "Lățimea de citire",
-        "description": "Limitează rândurile din mesaje la aproximativ 80 de caractere, ca privirea să nu aibă de parcurs distanțe mari.",
+        "description": "Nu lasă mesajele să se întindă pe ecranele late, ca privirea să nu aibă de parcurs distanțe mari.",
         "full": "Lățime completă",
+        "centered": "Centrată",
         "comfortable": "Aproximativ 80 de caractere"
       },
       "reading_mask": {
@@ -3598,6 +3782,7 @@
       "text_size": "mărime font text mai mare zoom mărire",
       "vacation": "răspuns automat în afara biroului absent concediu vacanță autoreply",
       "two_factor": "2FA doi factori doi pași MFA OTP autentificator cod unic",
+      "dsn": "DSN notificare de stare a livrării raport de livrare confirmare de livrare",
       "encryption": "S/MIME smime PGP OpenPGP criptare certificat",
       "password": "parolă schimbă parola parolă nouă",
       "offline": "offline fără conexiune fără internet descărcare stocare sincronizare",
@@ -3952,15 +4137,19 @@
     "move_to_dialog": "Mută în…",
     "go_to_folder": "Mergi la {folder}",
     "copy_to_account": "Copiază în cont",
+    "copy_to": "Copiază în",
     "remove_from_folder": "Elimină din acest dosar",
     "archive": "Arhivează",
     "delete": "Șterge",
+    "delete_conversation": "Șterge conversația",
+    "delete_conversation_forever": "Șterge conversația definitiv",
     "mark_as_spam": "Raportează spamul",
     "not_spam": "Nu este spam",
     "tag": "Etichetă",
     "items_selected": "{count} e-mailuri selectate",
     "forward_as_attachments": "Redirecționează ca atașamente",
     "edit_draft": "Editează schița",
+    "edit_as_new": "Editează ca mesaj nou",
     "cancel_scheduled_send": "Anulează trimiterea",
     "reschedule_send": "Reprogramare",
     "cancel_and_edit": "Anulează și editează",
@@ -3975,6 +4164,9 @@
       "block": "{count, plural, one {Blochează expeditorul} few {Blochează # expeditori} other {Blochează # de expeditori}}",
       "no_junk": "Acest cont nu are un dosar de spam",
       "create": "Creați o regulă…",
+      "add_sender_to_rule": "Adaugă la o regulă: {sender}",
+      "sender_already_present": "Este deja în această regulă",
+      "no_rule_fits": "Nu există reguli la care să adăugați",
       "manage": "Gestionați regulile",
       "senders_count": "{count, plural, one {# expeditor} few {# expeditori} other {# de expeditori}}",
       "cross_account": "Selectați mesaje dintr-un singur cont",
@@ -3983,9 +4175,41 @@
       "load_failed": "Regulile nu au putut fi încărcate",
       "none": "Nicio regulă încă",
       "new_mail_only": "Doar pentru mesajele noi",
+      "cannot_run": "Doar regulile care mută, copiază, marchează ca citit, marchează cu stea, etichetează sau ignoră pot fi aplicate mesajelor existente, și doar dacă nu verifică corpul mesajului, „Livrat la” sau o expresie regulată.",
       "running": "Se rulează „{name}” în {folder}…"
     },
     "find_emails_from": "Găsește e-mailurile de la {name}"
+  },
+  "team_assign": {
+    "dialog_title": "Atribuire către",
+    "search_label": "Nume sau adresă",
+    "you": "Tu",
+    "people": "Persoane",
+    "no_one_found": "Nu a fost găsit nimeni.",
+    "cancel": "Anulează",
+    "chip_me": "Eu",
+    "chip_assigned": "Atribuit",
+    "chip_more": "{name} +{count}",
+    "assigned_to": "Atribuit către {name}",
+    "assigned_to_you": "Atribuit ție",
+    "assigned_unknown": "Atribuit unui membru al echipei",
+    "done": "Gata",
+    "marked_done": "Marcat ca gata",
+    "no_longer_assigned": "Nu mai este atribuit",
+    "reopened": "Redeschis",
+    "change_failed": "Mesajul nu a putut fi modificat. Încearcă din nou.",
+    "assign_to_me": "Atribuie-mi",
+    "assign_to": "Atribuie către…",
+    "unassign": "Elimină atribuirea",
+    "mark_done": "Marchează ca gata",
+    "reopen": "Redeschide",
+    "unassign_me": "Elimină atribuirea mea",
+    "save": "Salvează",
+    "assignees_changed": "Atribuire modificată",
+    "unassigned_person": "{name} nu mai este atribuit",
+    "add_assignee": "Atribuie",
+    "remove_assignee": "Elimină atribuirea pentru {name}",
+    "assignees_label": "Atribuit către"
   },
   "menuMove": {
     "filter_placeholder": "Caută un folder",
@@ -4010,6 +4234,8 @@
     "hide_shared_account": "Ascunde din bara laterală",
     "move_shared_account_up": "Mută în sus",
     "move_shared_account_down": "Mută în jos",
+    "add_to_favorites": "Adaugă la favorite",
+    "remove_from_favorites": "Elimină din favorite",
     "mute_notifications": "Dezactivează notificările",
     "unmute_notifications": "Activează notificările",
     "mute_account_notifications": "Dezactivează notificările pentru acest cont",
@@ -4019,6 +4245,8 @@
     "mark_all_confirm_message": "Doriți să marcați toate mesajele necitite din contul dvs. personal ca fiind citite?",
     "empty_all_confirm_title": "Golește coșul de gunoi pentru toate conturile",
     "empty_all_confirm_message": "Ștergeți definitiv {count, plural, one {mesajul} few {toate cele # mesaje} other {toate cele # de mesaje}} din coșul de gunoi al tuturor conturilor dvs.? Nu se poate anula.",
+    "empty_all_confirm_shared": "Sunt incluse și conturile partajate {accounts}.",
+    "empty_all_confirm_kept": "Coșul de gunoi din {accounts} rămâne cum este, pentru că nu poți șterge acolo.",
     "toast_emptied_all": "Coșul de gunoi a fost golit pe toate conturile",
     "toast_error_empty_all_partial": "Coșul de gunoi a fost golit, dar unele conturi au eșuat",
     "toast_error_empty_all": "Golirea coșului de gunoi a eșuat",
@@ -4047,7 +4275,8 @@
     "toast_error_delete_has_email": "Dosarul nu este gol. Goliți-l mai întâi.",
     "delete_with_contents_title": "Dosarul nu este gol",
     "delete_with_contents_message": "Dosarul „{name}” încă mai conține {count, plural, one {1 mesaj} other {# mesaje}}. Ștergi dosarul și toate mesajele sale? Acțiunea nu poate fi anulată.",
-    "delete_with_contents_confirm": "Șterge dosarul și mesajele"
+    "delete_with_contents_confirm": "Șterge dosarul și mesajele",
+    "hide_folder": "Ascunde din bara laterală"
   },
   "mail_p2_folders": {
     "all_folders": "Toate dosarele",
@@ -4055,6 +4284,12 @@
     "empty_spam": "Golește spamul",
     "empty_trash_confirm": "Ștergeți definitiv {count, plural, one {mesajul} few {toate cele # mesaje} other {toate cele # de mesaje}} din coșul de gunoi? Nu se poate anula.",
     "empty_spam_confirm": "Ștergeți definitiv {count, plural, one {mesajul} few {toate cele # mesaje} other {toate cele # de mesaje}} din spam? Nu se poate anula.",
+    "empty_folder": "Golește dosarul…",
+    "empty_folder_title": "Goliți {folder}?",
+    "empty_folder_confirm_trash": "Mutați {count, plural, one {mesajul} few {toate cele # mesaje} other {toate cele # de mesaje}} din {folder} în coșul de gunoi?",
+    "empty_folder_confirm_delete": "Ștergeți definitiv {count, plural, one {mesajul} few {toate cele # mesaje} other {toate cele # de mesaje}} din {folder}? Nu se poate anula.",
+    "empty_folder_move": "Mută în coșul de gunoi",
+    "empty_folder_delete": "Șterge definitiv",
     "title_all_accounts": "{name} ({count}, {total} în toate conturile)",
     "title_all_accounts_only": "{name} ({total} în toate conturile)"
   },
@@ -4144,7 +4379,7 @@
     "return_to_list_follows_layout": "Cât timp nu îl modificați, urmează aspectul: dezactivat când lista și mesajul sunt unul lângă altul, activat în rest."
   },
   "mail_p3_conv": {
-    "sidebar_account_switcher_description": "Afișează comutatorul de conturi deasupra folderelor, cu Compune sub el. Dezactivați pentru a pune Compune în locul lui."
+    "sidebar_account_switcher_description": "Afișează comutatorul de conturi deasupra dosarelor. Dezactivați pentru a schimba contul din avatarul de pe bara de navigare."
   },
   "mail_p2_conv": {
     "show_message": "Afișează mesajul",
@@ -4289,6 +4524,10 @@
     "warning_attachment": "Menționează „{keyword}”, dar niciun fișier nu este atașat",
     "warning_placeholders": "Text substituent pe care îl vor vedea destinatarii:",
     "warning_proofreading": "Greșeli de ortografie sau gramatică nerezolvate: {count}",
+    "warning_account": "Răspuns din contul {sending}, dar mesajul a sosit în contul {received}",
+    "account_warning_title": "Răspundeți din alt cont?",
+    "account_warning_message": "Acest mesaj a sosit în contul {received}. Răspunsul va fi trimis din contul {sending}.",
+    "account_warning_back": "Schimbați expeditorul",
     "empty_text_title": "Trimiteți fără text?",
     "empty_text_message": "Acest mesaj nu are text și nici atașament. Îl trimiteți totuși?",
     "scheduled_for": "Programat pentru {when}",
@@ -4375,7 +4614,11 @@
         "resource": "Resursă",
         "location": "Locație",
         "other": "Altul"
-      }
+      },
+      "filter_label": "Afișează",
+      "filter_all": "Toate",
+      "filter_people": "Persoane",
+      "filter_groups": "Grupuri"
     },
     "title": "Contacte",
     "disabled_title": "Contactele au fost dezactivate de administrator",
@@ -4465,6 +4708,7 @@
       "languages": "Limbi",
       "categories": "Categorii",
       "related_contacts": "Contacte asociate",
+      "groups": "Grupuri",
       "crypto_keys": "Chei criptografice",
       "cert_issuer": "Emitent",
       "cert_expires": "Expiră",
@@ -4515,6 +4759,8 @@
       "role_label": "Rol",
       "language_label": "Limba",
       "related_default_label": "Legat de",
+      "related_unknown": "Contact necunoscut",
+      "related_remove": "Elimină din contactele asociate",
       "more_actions": "Alte acțiuni",
       "age_years": "{count, plural, one {1 an} few {# ani} other {# de ani}}",
       "years_since": "{count, plural, one {1 an} few {# ani} other {# de ani}}"
@@ -4560,6 +4806,9 @@
       "phone_pager": "Pager",
       "phone_video": "Video",
       "phone_text": "Text",
+      "phone_custom": "Personalizat…",
+      "phone_custom_label": "Tip personalizat",
+      "phone_custom_placeholder": "de ex., Mașină",
       "organization": "Organizare",
       "organization_placeholder": "Numele companiei",
       "department": "Departament",
@@ -4890,9 +5139,31 @@
       "end_time": "Ora de încheiere",
       "all_day_event": "Eveniment pe toată durata zilei",
       "calendar_select": "Calendar",
+      "show_as": "Afișează ca",
+      "show_as_busy": "Ocupat",
+      "show_as_free": "Liber",
+      "shown_free": "Afișat ca liber",
+      "visibility": "Vizibilitate",
+      "visibility_public": "Public",
+      "visibility_private": "Privat",
+      "visibility_secret": "Ascuns",
+      "visibility_hint_public": "Persoanele cu care partajezi calendarul văd detaliile.",
+      "visibility_hint_private": "Persoanele cu care partajezi calendarul văd doar ora.",
+      "visibility_hint_secret": "Persoanele cu care partajezi calendarul nu văd evenimentul, iar intervalul rămâne liber.",
+      "visibility_series": "Se aplică tuturor repetărilor.",
+      "status": "Stare",
+      "status_confirmed": "Confirmat",
+      "status_tentative": "Provizoriu",
+      "status_cancelled": "Anulat",
+      "color_calendar": "Folosește culoarea calendarului",
+      "overlap": "Se suprapune cu {title} ({details})",
+      "overlap_plain": "Se suprapune cu {title}",
+      "overlap_more": "Și încă {count}",
       "save": "Salvare",
       "cancel": "Anulează",
-      "color": "Culoare"
+      "color": "Culoare",
+      "expand": "Extinde",
+      "restore_size": "Restabilește dimensiunea"
     },
     "participants": {
       "availability": {
@@ -4931,7 +5202,9 @@
       "you_attendee": "Sunteți participant",
       "no_participants": "Nu există participanți",
       "limit_warning": "Mai mult de {max, plural, one {# participant} few {# participanți} other {# de participanți}}, inclusiv organizatorul: serverul poate refuza salvarea acestui eveniment. Un administrator poate mări limita.",
-      "count": "{count, plural, one {# participant} few {# participanți} other {# de participanți}}"
+      "count": "{count, plural, one {# participant} few {# participanți} other {# de participanți}}",
+      "optional": "Opțional",
+      "optional_role": "opțional"
     },
     "recurrence": {
       "title": "Recurență",
@@ -5009,6 +5282,16 @@
       "subscription_title": "Vă dezabonați de la calendar?",
       "confirm": "Ștergeți"
     },
+    "attachments": {
+      "title": "Anexe",
+      "add": "Adaugă fișier",
+      "remove": "Elimină {name}",
+      "download": "Descărcați {name}",
+      "unnamed": "Atașament",
+      "download_failed": "Atașamentul nu a putut fi descărcat.",
+      "upload_failed": "Un fișier nu a putut fi încărcat. Evenimentul nu a fost salvat.",
+      "too_large": "„{name}” depășește dimensiunea permisă de server ({max} per fișier)"
+    },
     "alerts": {
       "title": "Memento-uri",
       "none": "Fără mementouri",
@@ -5046,6 +5329,10 @@
       "working_days": "Zile lucrătoare",
       "title": "Setări calendar",
       "default_view": "Calendarul se deschide în",
+      "default_event_length": "Durata implicită a evenimentelor",
+      "default_event_length_desc": "Cât durează un eveniment nou când dați clic pe o oră din calendar sau creați unul.",
+      "event_length_minutes": "{minutes, plural, one {# minut} few {# minute} other {# de minute}}",
+      "event_length_hours": "{hours, plural, one {# oră} few {# ore} other {# de ore}}",
       "week_starts_on": "Săptămâna începe pe",
       "time_format": "Formatul orei",
       "default_calendar": "Calendarul implicit",
@@ -5075,6 +5362,8 @@
       "enable_tasks_desc": "Afișați o vizualizare a sarcinilor în calendar pentru gestionarea sarcinilor de îndeplinit",
       "show_tasks_on_calendar": "Afișați sarcinile în calendar",
       "show_tasks_on_calendar_desc": "Afișați sarcinile în vizualizările lunare, săptămânale și zilnice ale calendarului",
+      "show_tasks_app": "Sarcini ca aplicație separată",
+      "show_tasks_app_desc": "Sarcinile au propria pictogramă în bara de aplicații în loc de o vizualizare în calendar",
       "hover_preview": "Previzualizare la trecerea cursorului peste elemente",
       "hover_preview_desc": "Afișați o fereastră pop-up cu detalii atunci când treceți cu mouse-ul peste evenimentele din calendar",
       "hover_preview_instant": "Instant",
@@ -5222,6 +5511,15 @@
       "title": "Gestionarea calendarului",
       "description": "Creați, redenumiți și personalizați-vă calendarele. Faceți clic dreapta pe un calendar din bara laterală pentru a-i schimba rapid culoarea.",
       "description_touch": "Creați, redenumiți și personalizați-vă calendarele.",
+      "hide_unsubscribed": {
+        "label": "Ascunde calendarele partajate la care nu sunteți abonat",
+        "description": "Calendarele pe care alții le partajează cu dvs. apar în Calendar după ce vă abonați la ele în lista de mai jos."
+      },
+      "subscribe": "Abonare",
+      "unsubscribe": "Dezabonare",
+      "subscribe_named": "Abonare la {name}",
+      "unsubscribe_named": "Dezabonare de la {name}",
+      "error_subscription": "Abonamentul nu a putut fi schimbat",
       "name": "Nume",
       "name_placeholder": "Numele calendarului",
       "color": "Culoare",
@@ -5346,6 +5644,8 @@
       "cancel": "Anulează",
       "save": "Salvare",
       "quick_add_placeholder": "Adăugați o sarcină...",
+      "add_subtask": "Adaugă o subsarcină…",
+      "subtask_of": "Subsarcină a sarcinii {title}",
       "due_today": "Astăzi",
       "due_tomorrow": "Mâine",
       "overdue": "Restant"
@@ -5385,7 +5685,13 @@
       "results": "{count, plural, one {# eveniment găsit} few {# evenimente găsite} other {# de evenimente găsite}}"
     },
     "mini_has_events": "are evenimente",
-    "mini_week_number": "Săptămâna {week}"
+    "mini_week_number": "Săptămâna {week}",
+    "move_confirm_organizer_title": "Muți „{title}” la {when}?",
+    "move_confirm_organizer_message": "Participanții primesc o actualizare și li se cere să accepte noua oră.",
+    "move_confirm_organizer_confirm": "Mută și anunță",
+    "move_confirm_attendee_title": "Muți „{title}” doar în calendarul tău?",
+    "move_confirm_attendee_message": "Nu ești organizatorul. Pentru organizator și ceilalți participanți întâlnirea rămâne la ora ei, iar următoarea actualizare a organizatorului îți va înlocui modificarea.",
+    "move_confirm_attendee_confirm": "Mută copia mea"
   },
   "ux_pim_calendar": {
     "task_lists": "Liste de sarcini",
@@ -5412,7 +5718,12 @@
     "task_list_not_in_calendar": "{name} (listă de sarcini, nu apare în calendar)",
     "copy_to_account": "Copiază în {address}",
     "copied_to_account": "Copiat în {address}",
-    "delete_original": "Șterge originalul"
+    "delete_original": "Șterge originalul",
+    "copy_to_calendar": "Copiază în calendar…",
+    "copy_to_calendar_title": "Copiază în calendar",
+    "copy_to_calendar_hint": "Copia este evenimentul dvs. Modificările originalului nu o schimbă.",
+    "copy_button": "Copiază",
+    "copied_to_calendar": "Copiat în {calendar}"
   },
   "calendar_offline": {
     "split_needs_server": "Această modificare are nevoie de conexiune la server. Modifică deocamdată doar acest eveniment sau încearcă din nou când ești din nou online."
@@ -5479,7 +5790,33 @@
     "answer_for": "Răspunde în numele {name}",
     "no_write": "Vedeți invitațiile lui {name}, dar nu puteți răspunde în numele său. Cereți acces de editare.",
     "also_invited": "Sunteți și dvs. invitat, iar acest server nu poate deosebi răspunsul dvs. de cel al lui {name}. {name} trebuie să răspundă la aceasta.",
-    "answered_by": "Răspuns de {who}"
+    "answered_by": "Răspuns de {who}",
+    "organizer_owner": "{name} (trimis de tine)",
+    "organizer_me": "Tu"
+  },
+  "calendar_forward": {
+    "menu": "Redirecționează…",
+    "heading": "Invitație redirecționată",
+    "when": "Când: {value}",
+    "where": "Unde: {value}",
+    "organizer": "Organizator: {value}",
+    "failed": "Invitația nu a putut fi redirecționată.",
+    "add_replier": "Adaugă pe {name} la întâlnire",
+    "not_invited": "{name} nu este invitat la această întâlnire. Cineva i-a redirecționat invitația.",
+    "added": "Adăugat la întâlnire"
+  },
+  "calendar_invitations": {
+    "title": "Invitații",
+    "from": "De la {name}"
+  },
+  "event_from_mail": {
+    "menu": "Creează eveniment…",
+    "link_line": "E-mail: {link}"
+  },
+  "save_as_template": {
+    "read_failed": "Mesajul nu a putut fi citit. Încearcă din nou.",
+    "images_dropped": "{count, plural, one {O imagine nu a putut fi încărcată și a fost omisă.} few {# imagini nu au putut fi încărcate și au fost omise.} other {# de imagini nu au putut fi încărcate și au fost omise.}}",
+    "too_large_to_sync": "Acest șablon depășește cei 8 KB pe care serverul îi păstrează pentru fiecare șablon, așa că va rămâne doar în acest browser."
   },
   "free_busy_share": {
     "button": "Partajează disponibilitatea mea cu {group}",
@@ -5590,7 +5927,25 @@
     "unknown_note": "Bulwark vede orele ocupate doar în calendarele partajate cu dvs. Pentru aceste persoane nu poate deosebi liber de nepartajat.",
     "directory_off": "Bulwark nu poate căuta persoane pe acest server. Administratorul poate activa interogările de director în Stalwart.",
     "not_looked_up": "Adresa nu a putut fi căutată",
-    "found": "Ore libere găsite: {count}"
+    "found": "Ore libere găsite: {count}",
+    "optional_ignored": "Orele ocupate ale participanților opționali nu contează."
+  },
+  "scheduling_assistant": {
+    "open": "Disponibilitate…",
+    "title": "Disponibilitate",
+    "description": "Dați clic pe grilă sau trageți evenimentul pentru a-l muta. Trageți de sfârșitul lui pentru a schimba durata.",
+    "previous_day": "Ziua anterioară",
+    "next_day": "Ziua următoare",
+    "you": "Dvs.",
+    "everyone": "Toți participanții",
+    "optional": "Opțional",
+    "event": "Eveniment: {time}",
+    "keyboard_hint": "Săgețile mută evenimentul cu 15 minute. Cu Shift schimbă durata.",
+    "use_time": "Folosește această oră",
+    "loading": "Se încarcă orele ocupate…",
+    "outside_hours": "În afara programului de lucru",
+    "everyone_free": "Toți liberi",
+    "not_checked": "Necunoscut"
   },
   "share_notifications": {
     "someone": "Cineva",
@@ -5714,7 +6069,27 @@
       "calendar": "Calendar",
       "addressBook": "Agendă",
       "file": "Fișier"
-    }
+    },
+    "shared_items": "Ce partajați",
+    "stop_sharing": "Nu mai partaja {item} cu {name}",
+    "stop_sharing_title": "Nu mai partajați {item} cu {name}?",
+    "stop_sharing_message": "{name} pierde accesul la {item}. Restul elementelor partajate rămân.",
+    "stop_sharing_confirm": "Nu mai partaja",
+    "stopped_sharing": "{name} nu mai are acces la {item}",
+    "stop_sharing_failed": "Nu s-a putut opri partajarea {item}"
+  },
+  "saved_searches": {
+    "title": "Căutări salvate",
+    "save": "Salvează căutarea",
+    "update": "Actualizează căutarea salvată",
+    "name": "Numele căutării",
+    "rename": "Redenumește căutarea salvată",
+    "rename_item": "Redenumire…",
+    "delete": "Șterge căutarea salvată",
+    "confirm_delete": "Ștergi căutarea salvată „{name}”?",
+    "actions": "Acțiuni pentru {name}",
+    "plugin_filter": "Elimină filtrul extensiei pentru a salva această căutare.",
+    "account_scope": "Deschide un dosar din contul de e-mail activ pentru a salva o căutare."
   },
   "advanced_search": {
     "title": "Căutare avansată",
@@ -5761,6 +6136,7 @@
     "search": "Caută",
     "not_starred": "Fără stea",
     "no_attachment": "Fără anexe",
+    "no_tags": "Fără etichete",
     "any_time": "Oricând",
     "past_week": "Ultima săptămână",
     "past_month": "Ultima lună",
@@ -5884,6 +6260,11 @@
     "zipping": "Se pregătește {name}",
     "download_canceled": "Descărcare anulată",
     "zip_error": "Nu s-a putut descărca {name}",
+    "download_to_folder": "Descarcă într-un dosar…",
+    "downloading_to_folder": "Se descarcă în {folder}",
+    "downloaded_to_folder": "{count, plural, one {S-a salvat # fișier în {folder}.} few {S-au salvat # fișiere în {folder}.} other {S-au salvat # de fișiere în {folder}.}}",
+    "downloaded_to_folder_partial": "S-au salvat {saved} din {total} fișiere în {folder}.",
+    "download_to_folder_failed": "Fișierele nu au putut fi salvate în {folder}.",
     "not_available": "Stocarea fișierelor nu este disponibilă pe acest server",
     "cancel": "Anulează",
     "create": "Creați",
@@ -6642,6 +7023,10 @@
     "malformed_body": "Cere {label}, dar parametrul {param} lipsește sau este greșit. Nu s-a deschis nimic.",
     "open_app": "Deschide {name}"
   },
+  "link_gate": {
+    "checking": "Se verifică linkul…",
+    "not_opened": "Acest link nu a fost deschis. Puteți închide această filă."
+  },
   "plugins": {
     "oauth_callback": {
       "completing": "Se finalizează autorizarea…",
@@ -6981,6 +7366,10 @@
         "title": "Redirecționarea mesajelor dvs.",
         "body": "Redirecționează mesaje din contul dvs. împreună cu atașamentele, fără a deschide editorul. Sunteți întrebat înainte de prima redirecționare către fiecare adresă."
       },
+      "ui_notices": {
+        "title": "Afișare panouri de notificare",
+        "body": "Afișează un mic panou propriu în partea de jos a ecranului, unde apar mesajele aplicației, de exemplu pentru un apel primit. Nu blochează pagina, puteți continua să scrieți și îl puteți închide. Fiecare numește pluginul."
+      },
       "ui_notifications": {
         "title": "Afișarea notificărilor",
         "body": "Afișează notificări pe dispozitiv sau în aplicație, dacă nu le-ați permis. Fiecare indică numele pluginului. Pluginul vede și notificările pe care vi le afișează aplicația."
@@ -7036,6 +7425,20 @@
       "intro_password": "{name} vrea să folosească contul dvs. {label}. {appName} păstrează parola pe serverul său și o trimite doar către {host}. Pluginul nu o vede niciodată.",
       "intro_password_any": "{name} vrea să folosească contul dvs. {label}. {appName} păstrează parola pe serverul său și o trimite doar către serverul pe care îl introduceți aici. Pluginul nu o vede niciodată.",
       "intro_signin": "{name} vrea să se conecteze la contul dvs. {label}. Introduceți aici serverul, apoi conectați-vă pe pagina acestuia. {appName} păstrează pe serverul său accesul obținut; pluginul nu îl vede niciodată.",
+      "intro_app_password": "{name} vrea să folosească contul dvs. {account}. {appName} creează pentru aceasta parola pentru aplicații „{description}” pe serverul dvs. de e-mail și o păstrează pe propriul server; pluginul nu o vede niciodată. O puteți șterge oricând din Setări → Securitate.",
+      "rights_heading": "Parola de aplicație poate doar:",
+      "right_mail_read": "să vă citească e-mailurile",
+      "right_mail_change": "să vă citească și să vă modifice e-mailurile",
+      "right_filters": "să configureze filtre de e-mail, care vă pot redirecționa e-mailurile",
+      "right_send": "să trimită e-mailuri în numele dvs.",
+      "right_calendars_read": "să vă citească calendarele",
+      "right_calendars_change": "să vă citească și să vă modifice calendarele",
+      "right_contacts_read": "să vă citească contactele",
+      "right_contacts_change": "să vă citească și să vă modifice contactele",
+      "right_files_read": "să vă citească fișierele",
+      "right_files_change": "să vă citească și să vă modifice fișierele",
+      "right_directory": "să caute persoane și disponibilitatea lor",
+      "right_other": "în plus: {names}",
       "server": "Adresa serverului",
       "server_hint": "cloud.example.com",
       "username": "Nume de utilizator",
@@ -7118,6 +7521,12 @@
     "message_list": "Lista de mesaje",
     "reading_pane": "Panoul de citire",
     "name_unread": "{name}, {count} necitite",
+    "name_count": "{name}, {count}",
+    "app_signed_out": "Deconectat de la {name}",
+    "app_offline": "Nicio conexiune cu {name}",
+    "app_unknown": "Numărul din {name} necunoscut",
+    "app_silent": "Niciun răspuns de la {name}",
+    "app_sign_in": "Conectează-te într-o filă nouă",
     "expand_folder": "Extinde {name}",
     "collapse_folder": "Restrânge {name}",
     "resize_sidebar": "Redimensionează bara laterală",
@@ -7181,6 +7590,7 @@
     "close": "Închide",
     "unread": "Necitită",
     "unread_count": "Necitite: {count}",
+    "dismiss": "Respinge",
     "level_error": "Eroare",
     "level_warning": "Avertisment"
   },
@@ -7312,6 +7722,10 @@
     "action_mark_read": "Marcați ca citit",
     "action_reply": "Răspunde",
     "reply_placeholder": "Scrieți un răspuns"
+  },
+  "team_push": {
+    "mentioned_you": "{name} v-a menționat în „{subject}”",
+    "mentioned_hidden": "Ați fost menționat într-o căsuță poștală de echipă"
   },
   "structured_mail_calendar": {
     "add_to_calendar": "Adaugă în calendar",
@@ -7699,14 +8113,20 @@
       "added": "Adresa a fost adăugată.",
       "saved": "Adresa a fost salvată.",
       "deleted": "Adresa a fost ștearsă.",
-      "delete_title": "Ștergeți această adresă?"
+      "delete_title": "Ștergeți această adresă?",
+      "offer_new_mail": "Propune pentru e-mailuri noi. Dezactivat: doar pentru răspunsuri la e-mailurile trimise la această adresă.",
+      "offer_new_mail_named": "Propune {address} pentru e-mailuri noi"
     },
     "signatures": {
       "title": "Semnături",
-      "description": "Se adaugă la sfârșitul mesajelor pe care le scrieți. Fiecare adresă are semnătura ei.",
+      "description": "Se adaugă la sfârșitul mesajelor pe care le scrieți. Fiecare adresă are semnătura ei sau folosește semnătura altei adrese.",
       "saved": "Semnătura a fost salvată.",
       "error": "Semnătura nu a putut fi salvată. Încercați din nou.",
-      "no_addresses": "Nu există încă nicio adresă de pe care să trimiteți."
+      "no_addresses": "Nu există încă nicio adresă de pe care să trimiteți.",
+      "use_label": "Semnătură",
+      "own": "Semnătura proprie",
+      "same_as": "La fel ca {address}",
+      "shared_note": "Folosește semnătura adresei {address}. Editați-o acolo."
     },
     "search": {
       "addresses": "identitate identități alias expeditor adresa expeditorului adresa de la identity sender",

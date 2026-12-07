@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { densityVarsFor } from '@/lib/density';
+import { densityVarsFor, isDensity, type Density } from '@/lib/density';
 import { persist } from 'zustand/middleware';
 import { useThemeStore } from './theme-store';
 import { useLocaleStore } from './locale-store';
@@ -14,11 +14,16 @@ import { calendarHooks, settingsHooks } from '@/lib/plugin-hooks';
 import { BIRTHDAY_CALENDAR_ID } from '@/lib/birthday-calendar';
 import { generateAccountId } from '@/lib/account-utils';
 import { subscriptionOwnerFor } from '@/lib/calendar-subscription-sync';
+import { sanitizeVisibilityChoices, type CalendarVisibilityChoices } from '@/lib/calendar-visibility';
+import { DEFAULT_EVENT_LENGTH, isEventLength, type EventLength } from '@/lib/calendar-event-length';
 import type { FolderCountMode } from '@/lib/folder-counts';
 import { DEFAULT_FILES_SETTINGS, normalizeFilesSettings, type FilesSettings } from '@/lib/files-settings';
 import { orderForMailbox, sanitizeSortLevels, type MessageListOrderScope, type SortLevel } from '@/lib/message-list-order';
 import { isSearchDefaultScope, type SearchDefaultScope } from '@/lib/search-default-scope';
+import { UNREAD_SECTION_SIZE, isUnreadSectionSize } from '@/lib/unread-first';
+import { DEFAULT_COMPOSE_PLACEMENT, isComposePlacement, type ComposePlacement } from '@/lib/compose-placement';
 import { EMPTY_SIGNATURE_DETAILS, sanitizeSignatureDetails, type SignatureDetails } from '@/lib/org-signature';
+import { sanitizeFavoriteFolders } from '@/lib/favorite-folders';
 import {
   ACCESSIBILITY_DEFAULTS,
   ACCESSIBILITY_KEYS,
@@ -42,6 +47,10 @@ import {
   readStamps,
   type LocalSettingStamps,
 } from '@/lib/settings-sync-stamps';
+import { PLUGIN_SYNC_FIELD } from '@/lib/plugin-sync';
+import { exportPluginSync, importPluginSync, onPluginSyncChange, setPluginSyncAccount } from '@/lib/plugin-sandbox/synced-prefs';
+import { nextStamp } from '@/lib/settings-metadata-sync';
+import { sanitizeSavedSearches, type SavedSearch } from '@/lib/jmap/search-utils';
 import { getDesktopBridge } from '@/lib/desktop/bridge';
 import { forgetSignedOutChoices, signedOutChoices } from '@/lib/signed-out-choices';
 import { isValidKeywordDefinitionId, MAX_KEYWORD_LABEL_LENGTH } from '@/lib/keyword-nesting';
@@ -147,10 +156,106 @@ function saveLocalStamps(local: LocalSettingStamps): void {
 
 function markLocalChange(keys: string[]): void {
   const local = getLocalStamps();
+  const seen = readSeenSettingStamps();
   const now = Date.now();
+  let seenChanged = false;
   for (const key of keys) {
-    local.stamps[key] = now;
-    local.dirty[key] = now;
+    // Later than the stamp it replaces, even when that came from a device
+    // whose clock runs ahead: the change made here is the newer one.
+    const at = nextStamp(Math.max(local.stamps[key] ?? 0, seen[key] ?? 0), now);
+    local.stamps[key] = at;
+    local.dirty[key] = at;
+    if (key in seen) {
+      delete seen[key];
+      seenChanged = true;
+    }
+  }
+  saveLocalStamps(local);
+  if (seenChanged) writeSeenSettingStamps(seen);
+  metadataSyncHooks?.onLocalChange(keys);
+}
+
+// Newer stamps of the account's metadata that this browser saw but didn't
+// take (a value it can't use, a setting the admin pins): a change made here
+// is stamped after them (stores/settings-metadata-sync).
+const SETTINGS_SEEN_KEY = 'settings-sync-seen';
+
+function readSeenSettingStamps(): Record<string, number> {
+  try {
+    if (typeof window === 'undefined') return {};
+    return readStamps(JSON.parse(window.localStorage.getItem(SETTINGS_SEEN_KEY) ?? '{}'));
+  } catch {
+    return {};
+  }
+}
+
+function writeSeenSettingStamps(seen: Record<string, number>): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (Object.keys(seen).length > 0) window.localStorage.setItem(SETTINGS_SEEN_KEY, JSON.stringify(seen));
+    else window.localStorage.removeItem(SETTINGS_SEEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Note account stamps this browser saw but didn't take; drop the ones a taken stamp has passed. */
+export function noteSeenSettingStamps(seenNow: Record<string, number>, taken: Record<string, number>): void {
+  const seen = readSeenSettingStamps();
+  let changed = false;
+  for (const [key, at] of Object.entries(taken)) {
+    if (key in seen && seen[key] <= at) {
+      delete seen[key];
+      changed = true;
+    }
+  }
+  for (const [key, at] of Object.entries(seenNow)) {
+    if ((seen[key] ?? 0) >= at) continue;
+    seen[key] = at;
+    changed = true;
+  }
+  if (changed) writeSeenSettingStamps(seen);
+}
+
+// --- Settings in the account's metadata ----------------------------------------
+// stores/settings-metadata-sync keeps the settings the mobile app has in the
+// account's private Inbox metadata, next to /api/settings (lib/settings-metadata-sync).
+
+interface MetadataSyncHooks {
+  /** The user changed these settings here (they have a new stamp). */
+  onLocalChange: (keys: string[]) => void;
+  /** Sync was switched on or off, or moved to another account. */
+  onTargetChange: () => void;
+}
+
+let metadataSyncHooks: MetadataSyncHooks | null = null;
+
+export function registerMetadataSyncHooks(hooks: MetadataSyncHooks | null): void {
+  metadataSyncHooks = hooks;
+}
+
+/** The account the settings sync with now: null while sync is off, or switched off by the user. */
+export function settingsSyncTarget(): { username: string; serverUrl: string } | null {
+  if (!syncEnabled || !syncUsername || !syncServerUrl) return null;
+  if (useSettingsStore.getState().settingsSyncDisabled) return null;
+  return { username: syncUsername, serverUrl: syncServerUrl };
+}
+
+/** When each setting last changed, by name, as this browser knows it. */
+export function readLocalSettingStamps(): Record<string, number> {
+  return getLocalStamps().stamps;
+}
+
+/**
+ * Stamps of settings whose value here is already the account's: the stamp is
+ * taken over, nothing is marked to send.
+ */
+export function adoptSettingStamps(stamps: Record<string, number>): void {
+  if (Object.keys(stamps).length === 0) return;
+  const local = getLocalStamps();
+  for (const [key, at] of Object.entries(stamps)) {
+    local.stamps[key] = at;
+    if (key === 'theme') local.stamps.themeChosen = at;
   }
   saveLocalStamps(local);
 }
@@ -316,6 +421,28 @@ export function registerCalendarSubscriptionSyncBridge(
   subscribe(() => onCalendarSubscriptionStoreChange?.());
 }
 
+// --- Calendar view sync bridge -----------------------------------------------
+// The calendar's view (Settings > Calendar > Default view) lives in the
+// calendar store, which imports this one, so it rides along in the synced
+// blob as `calendarView` through this bridge, as theme and locale do (#1953).
+interface CalendarViewSyncBridge {
+  get: () => string;
+  /** Shows the synced view; a value this build doesn't know is ignored. */
+  apply: (view: unknown) => void;
+}
+
+let calendarViewSyncBridge: CalendarViewSyncBridge | null = null;
+let onCalendarViewChange: (() => void) | null = null;
+
+export function registerCalendarViewSyncBridge(bridge: CalendarViewSyncBridge): void {
+  calendarViewSyncBridge = bridge;
+}
+
+/** The user picked another calendar view: it goes up with the settings. */
+export function noteCalendarViewChange(): void {
+  onCalendarViewChange?.();
+}
+
 /**
  * Pushes one snapshot. `keepalive` lets it finish after the page is gone
  * (when it is small enough). A push that can't reach the server leaves its
@@ -412,7 +539,7 @@ function toKeywordViews(keywords: KeywordDefinition[]): { id: string; name: stri
 }
 
 export type { FontSize } from '@/lib/accessibility-settings';
-export type Density = 'extra-compact' | 'compact' | 'regular' | 'comfortable';
+export type { Density } from '@/lib/density';
 /**
  * Which interface layout drives the shell's geometry. `default` is the app's
  * own layout; `mountain-view` is an optional alternative arrangement of the
@@ -420,11 +547,19 @@ export type Density = 'extra-compact' | 'compact' | 'regular' | 'comfortable';
  * docked compose window) that keeps the theme's icons, type and palette.
  */
 export type InterfaceLayout = 'default' | 'mountain-view';
+
+/** A double-click on a message in the list (#1814): the reading pane as a click, or a window of its own. */
+export const MESSAGE_DOUBLE_CLICK = ['reading-pane', 'new-window'] as const;
+export type MessageDoubleClick = typeof MESSAGE_DOUBLE_CLICK[number];
 // Mountain View's inbox: Gmail's "Default" or "Unread first" (lib/unread-first.ts).
 export type MvInboxType = 'default' | 'unread-first';
 export type DeleteAction = 'trash' | 'trash-and-read' | 'permanent';
 export type ReplyMode = 'reply' | 'replyAll';
 export type SignaturePosition = 'above_quote' | 'below_quote';
+/** Whether the quoted messages in a reply start folded behind ••• (#1800). */
+export type ReplyQuoteDisplay = 'collapsed' | 'expanded';
+export const isReplyQuoteDisplay = (value: unknown): value is ReplyQuoteDisplay =>
+  value === 'collapsed' || value === 'expanded';
 export type ReplyIdentityMatch = 'exact' | 'domain';
 /** How to handle an incoming Disposition-Notification-To (read-receipt) request. */
 export type ReadReceiptResponse = 'ask' | 'always' | 'never';
@@ -511,7 +646,7 @@ const DEVICE_LOCAL_SETTING_KEYS = new Set<string>(['proInterface']);
  * Maps keyed by account id. Every account's server copy carries one, and a
  * server load takes only the loading account's entry.
  */
-const PER_ACCOUNT_MAP_KEYS = new Set<string>(['preferredIdentityIds', 'allMailFolderIds', 'hiddenSharedMailAccounts', 'sharedMailAccountOrder']);
+const PER_ACCOUNT_MAP_KEYS = new Set<string>(['preferredIdentityIds', 'signatureSources', 'replyOnlyIdentities', 'allMailFolderIds', 'hiddenSharedMailAccounts', 'sharedMailAccountOrder', 'unifiedExcludedSharedAccounts', 'calendarVisibility', 'savedSearches', 'favoriteFolders']);
 
 /** A map of plugin id → boolean, whatever came in (sync, import, storage). */
 function booleanRecord(value: unknown): Record<string, boolean> {
@@ -535,7 +670,7 @@ export function isWritingLanguage(value: unknown): value is string {
  * stored settings predate it. A first login on a device still takes them from
  * the server.
  */
-const CROSS_ACCOUNT_VIEW_KEYS = new Set<string>([
+export const CROSS_ACCOUNT_VIEW_KEYS = new Set<string>([
   'enableUnifiedMailbox',
   'includeGroupInUnified',
   'unifiedCrossAccount',
@@ -713,6 +848,8 @@ interface SettingsState extends AccessibilitySettings {
   density: Density;
   interfaceLayout: InterfaceLayout;
   mvInboxType: MvInboxType;
+  // How many unread messages the "Unread first" section shows (#1705).
+  mvUnreadSectionSize: number;
   // The folded sections of the "Unread first" inbox; per device.
   mvUnreadSectionCollapsed: boolean;
   mvEverythingElseCollapsed: boolean;
@@ -730,15 +867,18 @@ interface SettingsState extends AccessibilitySettings {
 
   // Email Behavior
   markAsReadDelay: number; // milliseconds (0 = instant, -1 = never)
+  markReadOnReply: boolean; // Replying to or forwarding a message also marks it read, whatever markAsReadDelay says (#1756)
   deleteAction: DeleteAction;
   permanentlyDeleteJunk: boolean; // Permanently delete emails from junk/spam instead of moving to trash
   confirmBulkDelete: boolean; // Ask before moving several selected emails to Trash (permanent deletes always ask)
+  messageDoubleClick: MessageDoubleClick; // What a double-click on a list row does where messages can open in their own window (#1814)
   returnToListAfterAction: boolean; // After delete / archive / move / spam / mark-unread in an open message, return to the list instead of opening the next message
   clearSearchOnFolderChange: boolean; // Reset the search query + advanced filters when switching folders, instead of re-running the search in the newly selected folder (#553 keeps it applied when this is off)
   searchDefaultScope: SearchDefaultScope; // Where a new search looks: all folders, or only the open one (#1485)
   showPreview: boolean;
   showVerificationCodes: boolean; // Offer the one-time code of a sign-in mail as a copy chip in the list and the reader
   showAttachmentChips: boolean; // Show attachment chips in the message list
+  showTagChips: boolean; // Show tag badges in the message list
   groupListByDate: boolean; // Date headers (Today, Yesterday, Last week...) while the list is sorted by date
   mailLayout: MailLayout;
   listColumns: boolean; // One-line list rows as a table: From, Subject, Date and Size columns under a header (#262)
@@ -780,11 +920,14 @@ interface SettingsState extends AccessibilitySettings {
   subAddressDelimiter: string; // Character separating user from tag (e.g. "user+tag@")
   sendDelaySeconds: SendDelaySeconds;
   signaturePosition: SignaturePosition; // Position of the signature relative to quoted text in replies/forwards
+  replyQuoteDisplay: ReplyQuoteDisplay; // Quoted text in a reply starts folded or shown in full
   signatureNewMailEnabled: boolean; // Insert the signature automatically in new messages
   signatureReplyForwardEnabled: boolean; // Insert the signature automatically in replies and forwards
   signatureSeparatorEnabled: boolean; // Prefix the signature with the RFC 3676 "-- " delimiter
   signatureDetails: SignatureDetails; // Title, department, phone, mobile for the organisation signature (lib/org-signature.ts)
   requestReadReceiptDefault: boolean; // Pre-check "request read receipt" in the composer
+  requestDsnDefault: boolean; // Pre-check "delivery notification" in the composer where the server takes DSN (#1883)
+  archiveAfterReply: boolean; // Archive an Inbox message once a reply to it or a forward of it is sent
   readReceiptResponse: ReadReceiptResponse; // How to respond to incoming read-receipt requests
 
   // Privacy & Security
@@ -808,6 +951,8 @@ interface SettingsState extends AccessibilitySettings {
   /** Scroll continuously through months/weeks/days (#759) instead of one period at a time. */
   calendarFreeScroll: boolean;
   calendarHoverPreview: CalendarHoverPreview;
+  /** How long a new event lasts, in minutes (lib/calendar-event-length, #1318). */
+  defaultEventLength: EventLength;
   /** Draw only calendarDayStartHour..calendarDayEndHour in the day and week views (#1164). */
   calendarLimitHours: boolean;
   calendarDayStartHour: number;
@@ -831,15 +976,25 @@ interface SettingsState extends AccessibilitySettings {
   // Calendar Tasks
   enableCalendarTasks: boolean;
   showTasksOnCalendar: boolean;
+  /** Tasks get an app of their own in the app rail, at /tasks (#1698), and leave the calendar's views. */
+  showTasksApp: boolean;
 
   // Contact Birthday Calendar
   showBirthdayCalendar: boolean;
+  // Calendars shared with the user that they haven't subscribed to (JMAP
+  // isSubscribed) leave the calendar. Off by default: Stalwart makes a new
+  // share unsubscribed, so every shared calendar would disappear. (#1731)
+  hideUnsubscribedCalendars: boolean;
   birthdayCalendarColor: string;
 
   // Per-viewer color overrides for shared calendars, keyed by
   // sharedCalendarColorKey(). Lets each recipient recolor calendars shared
   // with them without changing the owner's color (see #345).
   sharedCalendarColors: Record<string, string>;
+  // The calendars the user showed or hid, by login (AccountEntry.id) and
+  // the calendar's id in it (lib/calendar-visibility), so they stay hidden
+  // after a sign-out and in other browsers (#1845).
+  calendarVisibility: CalendarVisibilityChoices;
 
   // Contacts Display
   groupContactsByLetter: boolean;
@@ -876,9 +1031,11 @@ interface SettingsState extends AccessibilitySettings {
   toolbarPosition: ToolbarPosition;
   showToolbarLabels: boolean;
   hideAccountSwitcher: boolean;
-  // The account switcher at the head of the folder sidebar, with the round
-  // Compose button over the list. Off puts Compose at the sidebar's head.
+  // The account switcher at the head of the folder sidebar. Off leaves the
+  // rail's avatar as the one switcher.
   sidebarAccountSwitcher: boolean;
+  // Where Compose sits on a desktop in the default layout.
+  composePlacement: ComposePlacement;
   showRailAccountList: boolean;
   proInterface: boolean;
   // Settings marked `advanced` (power-user and integrator rows) stay hidden
@@ -914,6 +1071,12 @@ interface SettingsState extends AccessibilitySettings {
   // site data and follows the user across browsers/devices (issue #507). Kept
   // per account because JMAP identity ids are account-scoped and would collide.
   preferredIdentityIds: Record<string, string>;
+  // Addresses that use another address's signature (#1190): AccountEntry.id ->
+  // identity id -> source identity id (lib/shared-signatures.ts).
+  signatureSources: Record<string, Record<string, string>>;
+  // Addresses left out of From for new mail, kept for replies (#1673):
+  // AccountEntry.id -> JMAP Identity ids (lib/reply-only-identities.ts).
+  replyOnlyIdentities: Record<string, string[]>;
 
   // Email Display
   disableThreading: boolean; // Show emails as individual messages instead of grouped by conversation
@@ -929,6 +1092,10 @@ interface SettingsState extends AccessibilitySettings {
   tintListRowsByAccount: boolean; // In the unified view, tint rows by account colour instead of showing the account dot
   showAccountDot: boolean; // In the unified view, show the account colour dot next to the sender
   showFolderTotalCount: boolean; // Show total message count next to folders/tags (alongside unread)
+  // Own folders unsubscribed on the server (JMAP isSubscribed) leave the
+  // sidebar. Off by default: folders made through JMAP before #951 are
+  // unsubscribed and would disappear. (#1398)
+  hideUnsubscribedFolders: boolean;
   // Mail folders of shared (group/delegated) JMAP accounts in the sidebar.
   // Turning it off hides every shared account's folders; their calendars,
   // contacts and files stay. (#1228)
@@ -942,10 +1109,17 @@ interface SettingsState extends AccessibilitySettings {
   // The shared accounts' order in the sidebar, keyed by AccountEntry.id ->
   // JMAP accountIds in display order. Accounts not listed follow, by name.
   sharedMailAccountOrder: Record<string, string[]>;
+  // Shared accounts left out of the unified mailbox one by one, keyed like
+  // hiddenSharedMailAccounts (#962).
+  unifiedExcludedSharedAccounts: Record<string, string[]>;
 
   // Folders
   folderIcons: Record<string, string>; // mailboxId -> icon name
   folderCountModes: Record<string, FolderCountMode>; // mailboxId -> counter override (#982)
+  savedSearches: Record<string, SavedSearch[]>; // AccountEntry.id -> saved searches
+  // Favourite folders at the top of the folder list, keyed by AccountEntry.id
+  // -> the folders' sidebar ids in display order (#1965).
+  favoriteFolders: Record<string, string[]>;
 
   // Custom keys for the mail actions; each replaces the action's built-in keys
   shortcutBindings: ShortcutBindings;
@@ -974,6 +1148,9 @@ interface SettingsState extends AccessibilitySettings {
   // Where an "@" puts a picked contact who isn't a recipient yet; 'off'
   // offers the recipients only
   mentionAddsRecipientTo: MentionAddsRecipientTo;
+  // Sending from a shared mailbox's address also suggests the people that
+  // mailbox has written to (read from its Sent folder at sign-in)
+  sharedSentRecipientSuggestions: boolean;
 
   // Hide inline images (images referenced by cid in the HTML body) from the
   // attachment list shown above the message body.
@@ -1077,6 +1254,13 @@ interface SettingsState extends AccessibilitySettings {
   disableSync: () => void;
   loadFromServer: (username: string, serverUrl: string) => Promise<boolean>;
   /**
+   * Take settings the account's metadata holds newer (stores/settings-metadata-sync):
+   * `values` by name, already checked with acceptMetadataSettingValue, and
+   * the names put back to their default. They count as chosen or not as they
+   * do there, keep the stamps they have there, and go up to /api/settings.
+   */
+  applyMetadataSettings: (values: Record<string, unknown>, resets: string[], stamps: Record<string, number>) => void;
+  /**
    * Called on a full sign-out: drops the settings and templates this browser
    * mirrored from an account's server copy, so the next person to sign in
    * does not start from them (#1185). Device-only settings are kept.
@@ -1084,12 +1268,21 @@ interface SettingsState extends AccessibilitySettings {
   forgetSyncedSettings: () => void;
 }
 
+/**
+ * German words for an attachment, added to the built-in list (#1672). The
+ * list is matched as text inside the message, so a word that is also part
+ * of other words stays out: "anlage" (Geldanlage, Solaranlage) and
+ * "anhänge" (Anhänger).
+ */
+const GERMAN_ATTACHMENT_KEYWORDS_1672 = ['beigefügt', 'beiliegend', 'angefügt', 'in der anlage', 'als anlage'];
+
 const DEFAULT_SETTINGS = {
   // Appearance
   fontSize: 'medium' as FontSize,
   density: 'regular' as Density,
   interfaceLayout: 'default' as InterfaceLayout,
   mvInboxType: 'unread-first' as MvInboxType,
+  mvUnreadSectionSize: UNREAD_SECTION_SIZE,
   mvUnreadSectionCollapsed: false,
   mvEverythingElseCollapsed: false,
   // Settings > Accessibility (lib/accessibility-settings.ts)
@@ -1106,15 +1299,18 @@ const DEFAULT_SETTINGS = {
 
   // Email Behavior
   markAsReadDelay: 0, // Instant
+  markReadOnReply: true,
   deleteAction: 'trash' as DeleteAction,
   permanentlyDeleteJunk: false,
   confirmBulkDelete: true,
+  messageDoubleClick: 'reading-pane' as MessageDoubleClick,
   returnToListAfterAction: true,
   clearSearchOnFolderChange: false,
   searchDefaultScope: 'all' as SearchDefaultScope,
   showPreview: true,
   showVerificationCodes: true,
   showAttachmentChips: true,
+  showTagChips: true,
   groupListByDate: false,
   mailLayout: 'split' as MailLayout,
   listColumns: false,
@@ -1149,6 +1345,7 @@ const DEFAULT_SETTINGS = {
   // Undo send is on out of the box, as in other mail apps (v13).
   sendDelaySeconds: 5 as SendDelaySeconds,
   signaturePosition: 'below_quote' as SignaturePosition,
+  replyQuoteDisplay: 'collapsed' as ReplyQuoteDisplay,
   // On, as before the toggles existed: saved settings and server copies
   // from older builds lack these keys and fall back to this default.
   signatureNewMailEnabled: true,
@@ -1156,6 +1353,8 @@ const DEFAULT_SETTINGS = {
   signatureSeparatorEnabled: true,
   signatureDetails: EMPTY_SIGNATURE_DETAILS,
   requestReadReceiptDefault: false,
+  requestDsnDefault: false,
+  archiveAfterReply: false,
   readReceiptResponse: 'ask' as ReadReceiptResponse,
 
   // Privacy & Security
@@ -1173,6 +1372,7 @@ const DEFAULT_SETTINGS = {
   showWeekNumbers: false,
   calendarFreeScroll: true,
   calendarHoverPreview: 'delay-500ms' as CalendarHoverPreview,
+  defaultEventLength: DEFAULT_EVENT_LENGTH as EventLength,
   calendarLimitHours: true,
   calendarDayStartHour: 8,
   calendarDayEndHour: 20,
@@ -1189,12 +1389,15 @@ const DEFAULT_SETTINGS = {
   // of their own to check.
   enableCalendarTasks: true,
   showTasksOnCalendar: true,
+  showTasksApp: false,
 
   // Contact Birthday Calendar
   showBirthdayCalendar: false,
+  hideUnsubscribedCalendars: false,
   birthdayCalendarColor: '#eab308',
 
   sharedCalendarColors: {} as Record<string, string>,
+  calendarVisibility: {} as CalendarVisibilityChoices,
 
   // Contacts Display
   groupContactsByLetter: true,
@@ -1225,6 +1428,7 @@ const DEFAULT_SETTINGS = {
   showToolbarLabels: true,
   hideAccountSwitcher: false,
   sidebarAccountSwitcher: true,
+  composePlacement: DEFAULT_COMPOSE_PLACEMENT,
   showRailAccountList: false,
   proInterface: false,
   showAdvancedSettings: false,
@@ -1236,6 +1440,8 @@ const DEFAULT_SETTINGS = {
 
   allMailFolderIds: {} as Record<string, string[]>,
   preferredIdentityIds: {} as Record<string, string>,
+  signatureSources: {} as Record<string, Record<string, string>>,
+  replyOnlyIdentities: {} as Record<string, string[]>,
 
   enableCrossUnreadView: false,
   enableCrossStarredView: false,
@@ -1255,14 +1461,18 @@ const DEFAULT_SETTINGS = {
   tintListRowsByAccount: false,
   showAccountDot: true,
   showFolderTotalCount: true,
+  hideUnsubscribedFolders: false,
   showSharedMailAccounts: true,
   compactSharedMailboxes: false,
   hiddenSharedMailAccounts: {} as Record<string, string[]>,
   sharedMailAccountOrder: {} as Record<string, string[]>,
+  savedSearches: {} as Record<string, SavedSearch[]>,
+  unifiedExcludedSharedAccounts: {} as Record<string, string[]>,
 
   // Folders
   folderIcons: {} as Record<string, string>,
   folderCountModes: {} as Record<string, FolderCountMode>,
+  favoriteFolders: {} as Record<string, string[]>,
 
   // Keyboard shortcuts
   shortcutBindings: {} as ShortcutBindings,
@@ -1280,7 +1490,7 @@ const DEFAULT_SETTINGS = {
     // English
     'attached', 'attachment', 'attachments', 'see attached', 'find attached', 'please find attached',
     // German
-    'angehängt', 'anhang', 'anbei', 'im anhang',
+    'angehängt', 'anhang', 'anbei', 'im anhang', ...GERMAN_ATTACHMENT_KEYWORDS_1672,
     // French
     'ci-joint', 'pièce jointe',
     // Spanish
@@ -1309,6 +1519,7 @@ const DEFAULT_SETTINGS = {
   placeholderWarningEnabled: true,
   recipientMentionsEnabled: true,
   mentionAddsRecipientTo: 'to' as MentionAddsRecipientTo,
+  sharedSentRecipientSuggestions: false,
 
   hideInlineImageAttachments: true,
   attachmentImagePreviewsEnabled: true,
@@ -1350,13 +1561,25 @@ const DEFAULT_SETTINGS = {
 const hasOwn = (obj: object, key: string) => Object.prototype.hasOwnProperty.call(obj, key);
 const builtInDefault = (key: string) => (DEFAULT_SETTINGS as Record<string, unknown>)[key];
 
+const HOVER_ACTION_IDS: readonly unknown[] = ALL_HOVER_ACTIONS.map((action) => action.id);
+
 /**
- * The list settings a policy may set too (#1564), with the entries each may
- * hold. The tag list has its own check (policyKeywordList). Other lists and
- * maps (folder icons, per-account maps) stay the user's own.
+ * The list settings a policy may set too (#1564, #1672), each with the check
+ * its entries must pass (the ones the settings pages and lib/settings-schema
+ * hold them to). Every list also has each entry once. The tag list has its
+ * own check (policyKeywordList). Other lists and maps (folder icons,
+ * per-account maps) stay the user's own.
  */
-const POLICY_LIST_SETTINGS: Record<string, readonly string[]> = {
-  hoverActions: ALL_HOVER_ACTIONS.map((action) => action.id),
+const POLICY_LIST_SETTINGS: Record<string, (value: unknown[]) => boolean> = {
+  // Known actions only; an empty list is a choice too.
+  hoverActions: (value) => value.every((entry) => HOVER_ACTION_IDS.includes(entry)),
+  // Up to 50 lowercase words, each at most 40 characters on one line.
+  attachmentReminderKeywords: (value) => value.length <= 50 && value.every((word) =>
+    typeof word === 'string' && word.length >= 1 && word.length <= 40
+    && word === word.trim() && word === word.toLowerCase() && !/\p{Cc}/u.test(word)),
+  // Days as Date.getDay() numbers, at least one.
+  calendarWorkingDays: (value) => value.length >= 1 && value.every((day) =>
+    typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6),
 };
 
 /** Settings a policy may give a default but never lock (#1612). */
@@ -1387,9 +1610,17 @@ function policyKeywordList(value: unknown): KeywordDefinition[] | null {
   return out;
 }
 
-/** A policy value as it is applied: a tag list without the fields it can't set. */
+/**
+ * A policy value as it is applied: a tag list without the fields it can't
+ * set, the attachment reminder's words trimmed and in lowercase (they match
+ * without case, and policy.json is written by hand).
+ */
 function policyValueFor(key: string, value: unknown): unknown {
-  return key === 'emailKeywords' ? policyKeywordList(value) ?? value : value;
+  if (key === 'emailKeywords') return policyKeywordList(value) ?? value;
+  if (key === 'attachmentReminderKeywords' && Array.isArray(value)) {
+    return value.map((word) => (typeof word === 'string' ? word.trim().toLowerCase() : word));
+  }
+  return value;
 }
 
 /** Same tag: id, name and colour. */
@@ -1424,9 +1655,7 @@ function isAllowedPolicyValue(key: string, value: unknown, restriction?: Setting
   if (!isPolicySettingKey(key)) return false;
   if (key === 'emailKeywords') return policyKeywordList(value) !== null;
   if (hasOwn(POLICY_LIST_SETTINGS, key)) {
-    // Known entries only, each once; an empty list is a choice too.
-    const known = POLICY_LIST_SETTINGS[key];
-    return Array.isArray(value) && value.every((entry) => known.includes(entry)) && new Set(value).size === value.length;
+    return Array.isArray(value) && POLICY_LIST_SETTINGS[key](value) && new Set(value).size === value.length;
   }
   if (typeof value !== typeof builtInDefault(key)) return false;
   if (typeof value === 'number' && !Number.isFinite(value)) return false;
@@ -1434,7 +1663,12 @@ function isAllowedPolicyValue(key: string, value: unknown, restriction?: Setting
   if (key === 'subAddressDelimiter' && !isValidSubAddressDelimiter(value as string)) return false;
   if (key === 'messageListOrderScope' && value !== 'inbox' && value !== 'all') return false;
   if (key === 'searchDefaultScope' && !isSearchDefaultScope(value)) return false;
+  if (key === 'composePlacement' && !isComposePlacement(value)) return false;
+  if (key === 'replyQuoteDisplay' && !isReplyQuoteDisplay(value)) return false;
+  if (key === 'messageDoubleClick' && !MESSAGE_DOUBLE_CLICK.includes(value as MessageDoubleClick)) return false;
+  if (key === 'density' && !isDensity(value)) return false;
   if (key === 'calendarMonthTimedEvents' && !MONTH_TIMED_EVENT_STYLES.includes(value as MonthTimedEventStyle)) return false;
+  if (key === 'defaultEventLength' && !isEventLength(value)) return false;
   if (!isAllowedAccessibilityValue(key, value)) return false;
   if (restriction && typeof restriction === 'object') {
     if (Array.isArray(restriction.allowedValues) && !restriction.allowedValues.includes(value)) return false;
@@ -1448,6 +1682,52 @@ function isAllowedPolicyValue(key: string, value: unknown, restriction?: Setting
     }
   }
   return true;
+}
+
+/** The built-in default of a setting, before any admin policy. */
+export function builtInSettingDefault(key: string): unknown {
+  return key === 'theme' ? 'system' : builtInDefault(key);
+}
+
+/** A sidebar app list from elsewhere, or null when it isn't one: http(s) links only. */
+function syncedSidebarApps(value: unknown): SidebarApp[] | null {
+  if (!Array.isArray(value)) return null;
+  const apps: SidebarApp[] = [];
+  for (const raw of value) {
+    if (!isPlainRecord(raw) || typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string' || typeof raw.url !== 'string') return null;
+    try {
+      if (!['http:', 'https:'].includes(new URL(raw.url).protocol)) return null;
+    } catch {
+      return null;
+    }
+    apps.push({
+      id: raw.id,
+      name: raw.name,
+      url: raw.url,
+      icon: typeof raw.icon === 'string' && raw.icon ? raw.icon : 'Globe',
+      openMode: raw.openMode === 'inline' ? 'inline' : 'tab',
+      showOnMobile: raw.showOnMobile !== false,
+    });
+  }
+  return apps;
+}
+
+/**
+ * A value another client (the mobile app) keeps in the account's metadata
+ * for `key`, as this browser would store it, or undefined when it can't use
+ * it: the wrong type, or one the admin policy doesn't allow here. The values
+ * the settings pages offer are checked by the caller (lib/settings-schema,
+ * kept out of the first script); `checked` says it did for this setting.
+ */
+export function acceptMetadataSettingValue(key: string, value: unknown, checked: boolean): unknown {
+  if (key === 'theme') return value === 'light' || value === 'dark' || value === 'system' ? value : undefined;
+  if (!hasOwn(DEFAULT_SETTINGS, key) || key === 'explicitSettings' || DEVICE_LOCAL_SETTING_KEYS.has(key)) return undefined;
+  if (key === 'sidebarApps') return syncedSidebarApps(value) ?? undefined;
+  if (isPolicySettingKey(key)) {
+    const restriction = usePolicyStore.getState().policy.restrictions?.[key];
+    return isAllowedPolicyValue(key, value, restriction) ? value : undefined;
+  }
+  return checked ? value : undefined;
 }
 
 /**
@@ -1506,17 +1786,17 @@ export function adminPolicyPatch(
   const patch: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(defaults)) {
     if (explicit.has(key)) continue;
-    if (!isAllowedPolicyValue(key, raw, restrictionFor(key))) {
+    const value = policyValueFor(key, raw);
+    if (!isAllowedPolicyValue(key, value, restrictionFor(key))) {
       warnSkippedDefault(key);
       continue;
     }
-    const value = policyValueFor(key, raw);
     if (!sameSettingValue(state[key], value)) patch[key] = value;
   }
   for (const [key, restriction] of Object.entries(restrictions)) {
     if (!isPlainRecord(restriction) || restriction.locked !== true) continue;
     if (POLICY_DEFAULT_ONLY_KEYS.has(key)) continue;
-    const value = hasOwn(restriction, 'value') ? restriction.value : hasOwn(defaults, key) ? defaults[key] : undefined;
+    const value = policyValueFor(key, hasOwn(restriction, 'value') ? restriction.value : hasOwn(defaults, key) ? defaults[key] : undefined);
     if (!isAllowedPolicyValue(key, value, restriction)) continue;
     // Text size, contrast, motion and the other reading aids can't be
     // locked: a lock on one of them works as a default the user may change.
@@ -1547,7 +1827,7 @@ export function adminPolicyReleasePatch(
     for (const [key, value] of Object.entries(defaults)) out.set(key, policyValueFor(key, value));
     for (const [key, restriction] of Object.entries(restrictions)) {
       if (!isPlainRecord(restriction) || restriction.locked !== true || POLICY_DEFAULT_ONLY_KEYS.has(key)) continue;
-      out.set(key, hasOwn(restriction, 'value') ? restriction.value : hasOwn(defaults, key) ? defaults[key] : undefined);
+      out.set(key, policyValueFor(key, hasOwn(restriction, 'value') ? restriction.value : hasOwn(defaults, key) ? defaults[key] : undefined));
     }
     return out;
   };
@@ -1579,10 +1859,11 @@ export const useSettingsStore = create<SettingsState>()(
        * settings (device-only ones kept) and templates. Never pushed, since
        * sync may still point at the account the state came from.
        */
-      const resetSyncedState = (opts?: { keepCrossAccountViews?: boolean }) => {
+      const resetSyncedState = (opts?: { keepCrossAccountViews?: boolean; keepSavedSearches?: boolean }) => {
         const defaults: Record<string, unknown> = { ...DEFAULT_SETTINGS };
         for (const key of DEVICE_LOCAL_SETTING_KEYS) delete defaults[key];
         if (opts?.keepCrossAccountViews) for (const key of CROSS_ACCOUNT_VIEW_KEYS) delete defaults[key];
+        if (opts?.keepSavedSearches) delete defaults.savedSearches;
         // What the visitor set on the sign-in page stays, and counts as a
         // change made here, newer than the server copy (lib/signed-out-choices.ts).
         const keptChoices = signedOutChoices();
@@ -1659,15 +1940,15 @@ export const useSettingsStore = create<SettingsState>()(
 
       const buildExport = (opts?: { forSync?: boolean; subscriptionOwner?: string }): string => {
         const state = get();
-        const templateSync = templateSyncBridge?.getSyncedState({
-          accountId: opts?.forSync && syncUsername && syncServerUrl ? generateAccountId(syncUsername, syncServerUrl) : undefined,
-        });
+        const accountId = opts?.forSync && syncUsername && syncServerUrl ? generateAccountId(syncUsername, syncServerUrl) : undefined;
+        const templateSync = templateSyncBridge?.getSyncedState({ accountId });
         const subscriptionSync = calendarSubscriptionSyncBridge?.getSyncedState();
         const settings = {
           fontSize: state.fontSize,
           density: state.density,
           interfaceLayout: state.interfaceLayout,
           mvInboxType: state.mvInboxType,
+          mvUnreadSectionSize: state.mvUnreadSectionSize,
           messageListOrder: state.messageListOrder,
           messageListOrderScope: state.messageListOrderScope,
           dateFormat: state.dateFormat,
@@ -1676,8 +1957,10 @@ export const useSettingsStore = create<SettingsState>()(
           firstDayOfWeek: state.firstDayOfWeek,
           timeZone: state.timeZone,
           markAsReadDelay: state.markAsReadDelay,
+          markReadOnReply: state.markReadOnReply,
           deleteAction: state.deleteAction,
           returnToListAfterAction: state.returnToListAfterAction,
+          messageDoubleClick: state.messageDoubleClick,
           confirmBulkDelete: state.confirmBulkDelete,
           permanentlyDeleteJunk: state.permanentlyDeleteJunk,
           clearSearchOnFolderChange: state.clearSearchOnFolderChange,
@@ -1685,6 +1968,7 @@ export const useSettingsStore = create<SettingsState>()(
           showPreview: state.showPreview,
           showVerificationCodes: state.showVerificationCodes,
           showAttachmentChips: state.showAttachmentChips,
+          showTagChips: state.showTagChips,
           groupListByDate: state.groupListByDate,
           mailLayout: state.mailLayout,
           listColumns: state.listColumns,
@@ -1717,11 +2001,14 @@ export const useSettingsStore = create<SettingsState>()(
           subAddressDelimiter: state.subAddressDelimiter,
           sendDelaySeconds: state.sendDelaySeconds,
           signaturePosition: state.signaturePosition,
+          replyQuoteDisplay: state.replyQuoteDisplay,
           signatureNewMailEnabled: state.signatureNewMailEnabled,
           signatureReplyForwardEnabled: state.signatureReplyForwardEnabled,
           signatureSeparatorEnabled: state.signatureSeparatorEnabled,
           signatureDetails: state.signatureDetails,
           requestReadReceiptDefault: state.requestReadReceiptDefault,
+          requestDsnDefault: state.requestDsnDefault,
+          archiveAfterReply: state.archiveAfterReply,
           readReceiptResponse: state.readReceiptResponse,
           sessionTimeout: state.sessionTimeout,
           emailNotificationsEnabled: state.emailNotificationsEnabled,
@@ -1736,9 +2023,12 @@ export const useSettingsStore = create<SettingsState>()(
           calendarInvitationParsingEnabled: state.calendarInvitationParsingEnabled,
           enableCalendarTasks: state.enableCalendarTasks,
           showTasksOnCalendar: state.showTasksOnCalendar,
+          showTasksApp: state.showTasksApp,
           showBirthdayCalendar: state.showBirthdayCalendar,
+          hideUnsubscribedCalendars: state.hideUnsubscribedCalendars,
           birthdayCalendarColor: state.birthdayCalendarColor,
           sharedCalendarColors: state.sharedCalendarColors,
+          calendarVisibility: state.calendarVisibility,
           groupContactsByLetter: state.groupContactsByLetter,
           sortContactsByLastName: state.sortContactsByLastName,
           showContactsDirectory: state.showContactsDirectory,
@@ -1750,6 +2040,7 @@ export const useSettingsStore = create<SettingsState>()(
           showWeekNumbers: state.showWeekNumbers,
           calendarFreeScroll: state.calendarFreeScroll,
           calendarHoverPreview: state.calendarHoverPreview,
+          defaultEventLength: state.defaultEventLength,
           calendarLimitHours: state.calendarLimitHours,
           calendarDayStartHour: state.calendarDayStartHour,
           calendarDayEndHour: state.calendarDayEndHour,
@@ -1762,6 +2053,7 @@ export const useSettingsStore = create<SettingsState>()(
           toolbarPosition: state.toolbarPosition,
           hideAccountSwitcher: state.hideAccountSwitcher,
           sidebarAccountSwitcher: state.sidebarAccountSwitcher,
+          composePlacement: state.composePlacement,
           showRailAccountList: state.showRailAccountList,
           showAdvancedSettings: state.showAdvancedSettings,
           // proInterface is intentionally omitted - it's a per-device choice
@@ -1771,6 +2063,8 @@ export const useSettingsStore = create<SettingsState>()(
           unifiedCrossAccount: state.unifiedCrossAccount,
           allMailFolderIds: state.allMailFolderIds,
           preferredIdentityIds: state.preferredIdentityIds,
+          signatureSources: state.signatureSources,
+          replyOnlyIdentities: state.replyOnlyIdentities,
           enableCrossUnreadView: state.enableCrossUnreadView,
           enableCrossStarredView: state.enableCrossStarredView,
           enableCrossAllView: state.enableCrossAllView,
@@ -1783,13 +2077,20 @@ export const useSettingsStore = create<SettingsState>()(
           tintListRowsByAccount: state.tintListRowsByAccount,
           showAccountDot: state.showAccountDot,
           showFolderTotalCount: state.showFolderTotalCount,
+          hideUnsubscribedFolders: state.hideUnsubscribedFolders,
           showSharedMailAccounts: state.showSharedMailAccounts,
           compactSharedMailboxes: state.compactSharedMailboxes,
           hiddenSharedMailAccounts: state.hiddenSharedMailAccounts,
           sharedMailAccountOrder: state.sharedMailAccountOrder,
+          unifiedExcludedSharedAccounts: state.unifiedExcludedSharedAccounts,
           folderIcons: state.folderIcons,
           folderCountModes: state.folderCountModes,
           shortcutBindings: state.shortcutBindings,
+          // Search text can be private. Only the sync target's entry goes to its server.
+          savedSearches: accountId
+            ? { [accountId]: state.savedSearches[accountId] ?? [] }
+            : state.savedSearches,
+          favoriteFolders: state.favoriteFolders,
           emailKeywords: state.emailKeywords,
           nestedTags: state.nestedTags,
           emailKeywordsChoiceTracked: state.emailKeywordsChoiceTracked,
@@ -1799,6 +2100,7 @@ export const useSettingsStore = create<SettingsState>()(
           placeholderWarningEnabled: state.placeholderWarningEnabled,
           recipientMentionsEnabled: state.recipientMentionsEnabled,
           mentionAddsRecipientTo: state.mentionAddsRecipientTo,
+          sharedSentRecipientSuggestions: state.sharedSentRecipientSuggestions,
           hideInlineImageAttachments: state.hideInlineImageAttachments,
           attachmentImagePreviewsEnabled: state.attachmentImagePreviewsEnabled,
           sidebarApps: state.sidebarApps,
@@ -1820,10 +2122,16 @@ export const useSettingsStore = create<SettingsState>()(
           theme: useThemeStore.getState().theme,
           themeChosen: useThemeStore.getState().themeChosen,
           locale: useLocaleStore.getState().locale,
+          ...(calendarViewSyncBridge ? { calendarView: calendarViewSyncBridge.get() } : {}),
           // Omitted entirely (rather than emitted empty) if the bridge has
           // not registered, so an importing device leaves its templates alone.
           // Templates the account keeps itself are left out of a sync push;
           // the flag has the stored blob drop its old copy (mergeStoredTemplates).
+          // Only in a push: a settings file is for this browser's own settings.
+          // Plugins' on/off, settings and synced storage, per account (#1327).
+          ...(opts?.forSync && syncUsername && syncServerUrl
+            ? { [PLUGIN_SYNC_FIELD]: exportPluginSync(generateAccountId(syncUsername, syncServerUrl)) }
+            : {}),
           ...(templateSync && opts?.forSync && templateSync.storedInAccount
             ? { templatesInMetadata: true }
             : templateSync
@@ -1890,7 +2198,8 @@ export const useSettingsStore = create<SettingsState>()(
         // The choice to keep settings in sync stays: the confirm says other
         // devices change only when sync is on (settings-p2-18), and a reset
         // turning sync back on would push these defaults to all of them.
-        set({ ...DEFAULT_SETTINGS, settingsSyncDisabled: get().settingsSyncDisabled });
+        const { savedSearches, settingsSyncDisabled } = get();
+        set({ ...DEFAULT_SETTINGS, savedSearches, settingsSyncDisabled });
         // The defaults of this instance are the operator's, then the build's.
         applyAdminPolicyPatch();
         applyVisualSettings();
@@ -1944,6 +2253,7 @@ export const useSettingsStore = create<SettingsState>()(
           migrateNotificationSoundDefault(settings);
           migrateTintListRowsDefault(settings);
           migrateCalendarTasksDefault(settings);
+          migrateAttachmentKeywordsDefault(settings);
           migrateUndoSendDefault(settings);
           migrateTrustedSendersBookDefault(settings);
           migrateFocusOutlineDefault(settings);
@@ -1993,6 +2303,12 @@ export const useSettingsStore = create<SettingsState>()(
               if (!isAllowedAccessibilityValue(key, settings[key])) {
                 return;
               }
+              if (key === 'defaultEventLength' && !isEventLength(settings[key])) {
+                return;
+              }
+              if (key === 'density' && !isDensity(settings[key])) {
+                return;
+              }
               // Validity of the zone id itself is checked at use time
               // (lib/timezone resolveTimeZone falls back to the browser zone),
               // so only reject non-strings here.
@@ -2016,8 +2332,17 @@ export const useSettingsStore = create<SettingsState>()(
               if (key === 'writingLanguage' && !isWritingLanguage(settings[key])) {
                 return;
               }
-              if ((key === 'hiddenSharedMailAccounts' || key === 'sharedMailAccountOrder') && !isPlainRecord(settings[key])) {
+              if ((key === 'hiddenSharedMailAccounts' || key === 'sharedMailAccountOrder' || key === 'unifiedExcludedSharedAccounts' || key === 'replyOnlyIdentities' || key === 'signatureSources') && !isPlainRecord(settings[key])) {
                 return;
+              }
+              if (key === 'calendarVisibility') {
+                if (!isPlainRecord(settings[key])) return;
+                settings[key] = sanitizeVisibilityChoices(settings[key]);
+              }
+              if (key === 'savedSearches') settings[key] = sanitizeSavedSearches(settings[key]);
+              if (key === 'favoriteFolders') {
+                if (!isPlainRecord(settings[key])) return;
+                settings[key] = sanitizeFavoriteFolders(settings[key]);
               }
               if (key === 'signatureDetails') {
                 put(key, { signatureDetails: sanitizeSignatureDetails(settings[key]) });
@@ -2045,6 +2370,15 @@ export const useSettingsStore = create<SettingsState>()(
                 return;
               }
               if (key === 'messageListOrderScope' && settings[key] !== 'inbox' && settings[key] !== 'all') {
+                return;
+              }
+              if (key === 'mvUnreadSectionSize' && !isUnreadSectionSize(settings[key])) {
+                return;
+              }
+              if (key === 'composePlacement' && !isComposePlacement(settings[key])) {
+                return;
+              }
+              if (key === 'replyQuoteDisplay' && !isReplyQuoteDisplay(settings[key])) {
                 return;
               }
               if (key === 'searchDefaultScope' && !isSearchDefaultScope(settings[key])) {
@@ -2124,6 +2458,10 @@ export const useSettingsStore = create<SettingsState>()(
             useLocaleStore.getState().setLocale(settings.locale);
             takeOverStamp('locale');
           }
+          if (settings.calendarView !== undefined && calendarViewSyncBridge && !keepsLocal('calendarView')) {
+            calendarViewSyncBridge.apply(settings.calendarView);
+            takeOverStamp('calendarView');
+          }
           if (local) saveLocalStamps(local);
           // Templates live in their own store but ride along in the synced
           // settings blob (#825). Server loads merge, because every account's
@@ -2136,6 +2474,7 @@ export const useSettingsStore = create<SettingsState>()(
             settings.deletedTemplateIds,
             { merge: Boolean(opts?.serverAccountId), accountId: opts?.serverAccountId }
           );
+          if (opts?.serverAccountId) importPluginSync(opts.serverAccountId, settings[PLUGIN_SYNC_FIELD]);
           calendarSubscriptionSyncBridge?.applySyncedState(
             settings.icalSubscriptions,
             settings.deletedSubscriptionIds,
@@ -2289,6 +2628,7 @@ export const useSettingsStore = create<SettingsState>()(
           pushAfterLoad = false;
           if (!get().settingsSyncDisabled) requestSync?.();
         }
+        metadataSyncHooks?.onTargetChange();
       },
 
       flushSync: async () => {
@@ -2302,6 +2642,7 @@ export const useSettingsStore = create<SettingsState>()(
         syncServerUrl = null;
         takePendingSync();
         syncLog('Settings sync disabled');
+        metadataSyncHooks?.onTargetChange();
       },
 
       loadFromServer: async (username: string, serverUrl: string) => {
@@ -2313,7 +2654,7 @@ export const useSettingsStore = create<SettingsState>()(
         // the other account's settings or pushing them under this name.
         const failWithoutForeignState = () => {
           if (heldByOther) {
-            resetSyncedState();
+            resetSyncedState({ keepSavedSearches: true });
             writeSettingsOwner(null);
             blockedSyncAccountId = accountId;
           }
@@ -2344,7 +2685,7 @@ export const useSettingsStore = create<SettingsState>()(
             syncLog('No server settings found yet');
             // A new account starts from defaults, not from whatever the
             // previous account left in this browser (#1185).
-            if (heldByOther) resetSyncedState({ keepCrossAccountViews });
+            if (heldByOther) resetSyncedState({ keepCrossAccountViews, keepSavedSearches: true });
             writeSettingsOwner(accountId);
             forgetSignedOutChoices();
             pushAfterLoad = localTemplatesAhead(null, accountId) || hasUnsyncedChanges();
@@ -2354,7 +2695,7 @@ export const useSettingsStore = create<SettingsState>()(
             // Importing merges templates and leaves keys the blob lacks as
             // they are, so another account's state would carry over into
             // this one and be pushed back to its server copy.
-            if (heldByOther) resetSyncedState({ keepCrossAccountViews });
+            if (heldByOther) resetSyncedState({ keepCrossAccountViews, keepSavedSearches: true });
             isLoadingFromServer = true;
             // Merge (not replace) per-account maps for the account being loaded,
             // so multi-account logins don't clobber each other by login order.
@@ -2394,6 +2735,48 @@ export const useSettingsStore = create<SettingsState>()(
         resetSyncedState();
         writeSettingsOwner(null);
       },
+
+      applyMetadataSettings: (values, resets, stamps) => {
+        const names = [...Object.keys(values), ...resets];
+        if (names.length === 0) return;
+        const dropped = new Set(resets);
+        unstampedWrites++;
+        try {
+          const patch: Record<string, unknown> = {};
+          for (const [key, value] of Object.entries(values)) {
+            if (key === 'theme') useThemeStore.getState().setTheme(value as 'light' | 'dark' | 'system', { chosen: true });
+            else patch[key] = value;
+          }
+          for (const key of resets) {
+            // A mode nobody chose leaves room for the operator's default.
+            if (key === 'theme') useThemeStore.getState().setTheme('system', { chosen: false });
+            else patch[key] = builtInDefault(key);
+          }
+          const explicit = new Set(get().explicitSettings.filter((key) => !dropped.has(key)));
+          for (const key of Object.keys(patch)) if (!dropped.has(key)) explicit.add(key);
+          set({ ...patch, explicitSettings: [...explicit] } as Partial<SettingsState>);
+          applyAdminPolicyPatch();
+        } finally {
+          unstampedWrites--;
+        }
+        applyVisualSettings();
+        // The browsers that sync through /api/settings get them too, with the
+        // stamps they have in the account.
+        const local = getLocalStamps();
+        for (const key of names) {
+          const at = stamps[key];
+          if (!at) continue;
+          local.stamps[key] = at;
+          local.dirty[key] = at;
+          if (key === 'theme') {
+            local.stamps.themeChosen = at;
+            local.dirty.themeChosen = at;
+          }
+        }
+        saveLocalStamps(local);
+        void settingsHooks.onSettingsSync.emit({ direction: 'pulled' });
+        if (!get().settingsSyncDisabled) requestSync?.();
+      },
       };
     },
     {
@@ -2415,6 +2798,7 @@ export const useSettingsStore = create<SettingsState>()(
             state.proofreadingPlugins = booleanRecord(state.proofreadingPlugins);
             state.proofreadingNoticeSeen = booleanRecord(state.proofreadingNoticeSeen);
             if (!isWritingLanguage(state.writingLanguage)) state.writingLanguage = 'auto';
+            if (!isEventLength(state.defaultEventLength)) state.defaultEventLength = DEFAULT_EVENT_LENGTH;
             if (!isPlainRecord(state.hiddenSharedMailAccounts)) {
               state.hiddenSharedMailAccounts = {};
             }
@@ -2422,16 +2806,31 @@ export const useSettingsStore = create<SettingsState>()(
             if (!isPlainRecord(state.sharedMailAccountOrder)) {
               state.sharedMailAccountOrder = {};
             }
+            state.favoriteFolders = sanitizeFavoriteFolders(state.favoriteFolders);
+            state.calendarVisibility = sanitizeVisibilityChoices(state.calendarVisibility);
+            state.savedSearches = sanitizeSavedSearches(state.savedSearches);
+            if (!isPlainRecord(state.unifiedExcludedSharedAccounts)) {
+              state.unifiedExcludedSharedAccounts = {};
+            }
+            if (!isPlainRecord(state.signatureSources)) {
+              state.signatureSources = {};
+            }
+            if (!isPlainRecord(state.replyOnlyIdentities)) {
+              state.replyOnlyIdentities = {};
+            }
             if (!Array.isArray(state.explicitSettings)) {
               state.explicitSettings = [];
             }
             // Stored before tasks were on by default; no version step of its own.
             migrateCalendarTasksDefault(state as unknown as Record<string, unknown>);
+            migrateAttachmentKeywordsDefault(state as unknown as Record<string, unknown>);
             state.notificationMutes = normalizeNotificationMutes(state.notificationMutes);
             state.messageListOrder = sanitizeSortLevels(state.messageListOrder);
             if (state.messageListOrderScope !== 'inbox' && state.messageListOrderScope !== 'all') {
               state.messageListOrderScope = 'inbox';
             }
+            // Left behind by a newer build (a downgrade) or a newer synced copy.
+            if (!isDensity(state.density)) state.density = 'regular';
             if (!isSearchDefaultScope(state.searchDefaultScope)) {
               state.searchDefaultScope = 'all';
             }
@@ -2518,6 +2917,7 @@ export function migrateSettings(persisted: unknown, version: number): SettingsSt
         migrateNotificationSoundDefault(state);
         migrateTintListRowsDefault(state);
         migrateCalendarTasksDefault(state);
+        migrateAttachmentKeywordsDefault(state);
         migrateUndoSendDefault(state);
         migrateTrustedSendersBookDefault(state);
         migrateFocusOutlineDefault(state);
@@ -2649,6 +3049,20 @@ export function migrateCalendarTasksDefault(state: Record<string, unknown>): voi
 }
 
 /**
+ * The attachment reminder's words, stored as the built-in list from before
+ * #1672 by a user who never changed them, become the current built-in list.
+ * A list the user changed stays as it is. No version step of its own.
+ */
+export function migrateAttachmentKeywordsDefault(state: Record<string, unknown>): void {
+  const chosen = Array.isArray(state.explicitSettings) && state.explicitSettings.includes('attachmentReminderKeywords');
+  if (chosen) return;
+  const before = DEFAULT_SETTINGS.attachmentReminderKeywords.filter((k) => !GERMAN_ATTACHMENT_KEYWORDS_1672.includes(k));
+  if (sameSettingValue(state.attachmentReminderKeywords, before)) {
+    state.attachmentReminderKeywords = [...DEFAULT_SETTINGS.attachmentReminderKeywords];
+  }
+}
+
+/**
  * v14: trusted senders are kept in their own address book by default. Off
  * (false, the default before 2026-07) or "not decided yet" (null, the
  * default since) that the user never picked turns on; off they picked
@@ -2746,11 +3160,24 @@ if (typeof window !== 'undefined') {
   const STAMPED_KEYS = Object.keys(DEFAULT_SETTINGS).filter(
     (key) => key !== 'explicitSettings' && !DEVICE_LOCAL_SETTING_KEYS.has(key),
   ) as (keyof SettingsState)[];
-  const stampsPaused = () => isLoadingFromServer || unstampedWrites > 0;
+  const STAMPED_KEY_SET = new Set<string>(STAMPED_KEYS);
+  const stampsPaused =() => isLoadingFromServer || unstampedWrites > 0;
   useSettingsStore.subscribe((state, prev) => {
     if (stampsPaused() || !useSettingsStore.persist.hasHydrated()) return;
-    const changed = STAMPED_KEYS.filter((key) => state[key] !== prev[key]);
-    if (changed.length > 0) markLocalChange(changed as string[]);
+    // A setting the admin pins keeps the pinned value: a reset or an import
+    // changing it for a moment is not the user's change.
+    const locked = (key: string) => usePolicyStore.getState().isSettingLocked(key);
+    const changed: string[] = STAMPED_KEYS.filter((key) => state[key] !== prev[key] && !locked(key as string));
+    // A setting put back to its default that already had the default value
+    // changes only its "chosen" mark, and that is a change all the same.
+    if (state.explicitSettings !== prev.explicitSettings) {
+      const before = new Set(prev.explicitSettings);
+      const after = new Set(state.explicitSettings);
+      for (const key of new Set([...before, ...after])) {
+        if (before.has(key) !== after.has(key) && STAMPED_KEY_SET.has(key) && !changed.includes(key) && !locked(key)) changed.push(key);
+      }
+    }
+    if (changed.length > 0) markLocalChange(changed);
   });
   // A mode the user didn't choose is the operator's default, not a change.
   useThemeStore.subscribe((state, prev) => {
@@ -2813,6 +3240,7 @@ if (typeof window !== 'undefined') {
     const currentSyncDisabled = useSettingsStore.getState().settingsSyncDisabled;
     const syncToggleChanged = currentSyncDisabled !== prevSyncDisabled;
     prevSyncDisabled = currentSyncDisabled;
+    if (syncToggleChanged) metadataSyncHooks?.onTargetChange();
     // Skip sync if disabled, unless the toggle itself just changed
     if (currentSyncDisabled && !syncToggleChanged) return;
     triggerSync();
@@ -2831,11 +3259,30 @@ if (typeof window !== 'undefined') {
     triggerSync();
   };
 
+  // And when the user picks another calendar view (#1953). Only a pick goes
+  // up: a view a server load or an account switch puts back is no change.
+  onCalendarViewChange = () => {
+    if (stampsPaused()) return;
+    markLocalChange(['calendarView']);
+    if (useSettingsStore.getState().settingsSyncDisabled) return;
+    triggerSync();
+  };
+
   // And when iCal subscriptions change (they ride along in the synced blob).
   onCalendarSubscriptionStoreChange = () => {
     if (useSettingsStore.getState().settingsSyncDisabled) return;
     triggerSync();
   };
+
+  // And when a plugin's on/off, settings or synced storage change (#1327).
+  setPluginSyncAccount(() => {
+    const target = settingsSyncTarget();
+    return target ? generateAccountId(target.username, target.serverUrl) : null;
+  });
+  onPluginSyncChange(() => {
+    if (useSettingsStore.getState().settingsSyncDisabled) return;
+    triggerSync();
+  });
 
   // Ensure template-store and calendar-store are loaded (and bridges registered) even before
   // any UI component imports them, so the first sync push already carries them.

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSettingsStore, undoSendOptions } from '@/stores/settings-store';
-import type { MentionAddsRecipientTo, ReplyIdentityMatch, SendDelaySeconds } from '@/stores/settings-store';
+import type { MentionAddsRecipientTo, ReplyIdentityMatch, ReplyQuoteDisplay, SendDelaySeconds } from '@/stores/settings-store';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePolicyStore } from '@/stores/policy-store';
 import { SettingsSection, SettingItem, Select, ToggleSwitch } from './settings-section';
@@ -29,6 +29,7 @@ export function ComposingSettings() {
 
   const {
     quickReplyEnabled,
+    replyQuoteDisplay,
     replyUnderMessage,
     interfaceLayout,
     autoSelectReplyIdentity,
@@ -41,17 +42,20 @@ export function ComposingSettings() {
     placeholderWarningEnabled,
     recipientMentionsEnabled,
     mentionAddsRecipientTo,
+    sharedSentRecipientSuggestions,
     sendDelaySeconds,
     signaturePosition,
     signatureNewMailEnabled,
     signatureReplyForwardEnabled,
     signatureSeparatorEnabled,
+    archiveAfterReply,
     updateSetting,
   } = useSettingsStore();
   const { client } = useAuthStore();
   const delayedSendSupported = client?.hasDelayedSend() ?? false;
   // Catch-all matching only rewrites From, which the admin can switch off.
   const customFromEnabled = usePolicyStore((s) => s.isFeatureEnabled('customFromEnabled'));
+  const archiveActionEnabled = usePolicyStore((s) => s.isFeatureEnabled('archiveActionEnabled'));
 
   return (
     <div className="space-y-8">
@@ -86,6 +90,13 @@ export function ComposingSettings() {
           </SettingItem>
         )}
 
+        <SettingItem label={t('shared_sent_recipients.label')} description={t('shared_sent_recipients.description')}>
+          <ToggleSwitch
+            checked={sharedSentRecipientSuggestions}
+            onChange={(checked) => updateSetting('sharedSentRecipientSuggestions', checked)}
+          />
+        </SettingItem>
+
         <SettingItem advanced label={t('rtl_editing.label')} description={t('rtl_editing.description')}>
           <ToggleSwitch
             checked={rtlEditingSupport}
@@ -111,6 +122,17 @@ export function ComposingSettings() {
           <ToggleSwitch
             checked={quickReplyEnabled}
             onChange={(checked) => updateSetting('quickReplyEnabled', checked)}
+          />
+        </SettingItem>
+
+        <SettingItem label={t('reply_quote.label')} description={t('reply_quote.description')}>
+          <Select
+            value={replyQuoteDisplay}
+            onChange={(value) => updateSetting('replyQuoteDisplay', value as ReplyQuoteDisplay)}
+            options={[
+              { value: 'collapsed', label: t('reply_quote.collapsed') },
+              { value: 'expanded', label: t('reply_quote.expanded') },
+            ]}
           />
         </SettingItem>
 
@@ -256,6 +278,15 @@ export function ComposingSettings() {
             onChange={(checked) => updateSetting('placeholderWarningEnabled', checked)}
           />
         </SettingItem>
+
+        {archiveActionEnabled && (
+          <SettingItem label={t('archive_after_reply.label')} description={t('archive_after_reply.description')}>
+            <ToggleSwitch
+              checked={archiveAfterReply}
+              onChange={(checked) => updateSetting('archiveAfterReply', checked)}
+            />
+          </SettingItem>
+        )}
 
         <PrivacyLinkRow topic="receipts" />
       </SettingsSection>

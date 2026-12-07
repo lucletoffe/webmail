@@ -1,10 +1,13 @@
 import type { ConfigData } from '@/hooks/use-config';
-import type { SettingsPolicy } from '@/lib/admin/types';
+import type { AdminSidebarApp, SettingsPolicy } from '@/lib/admin/types';
 import { DEFAULT_POLICY } from '@/lib/admin/types';
 import { httpOrMailtoOrEmpty, httpUrlOrEmpty, httpUrlOrPathOrEmpty } from '@/lib/config-validation';
 import { parseNoThirdPartyValue } from '@/lib/third-party-mode';
+import { parseTrustedAuthservIds } from '@/lib/trusted-authserv';
 import { sanitizeOrganisationPolicy } from '@/lib/admin/organisation-policy';
 import { sanitizeRestrictions, sanitizeScopes } from '@/lib/admin/policy-scopes';
+import { sanitizeDefaultSidebarApps } from '@/lib/sidebar-apps';
+import { appUrlToFrameOrigin } from '@/lib/security/app-frame-origins';
 
 /**
  * Flags that need the Next.js server (cookies, filesystem, OAuth relay). They
@@ -84,6 +87,7 @@ export function applyLiteConfig(raw: unknown, defaults?: { jmapServerUrl?: strin
     loginPrivacyPolicyUrl: str(input.loginPrivacyPolicyUrl, ''),
     loginWebsiteUrl: str(input.loginWebsiteUrl, ''),
     loginUsernamePlaceholder: str(input.loginUsernamePlaceholder, ''),
+    loginForgotPasswordUrl: httpUrlOrEmpty(input.loginForgotPasswordUrl),
     loginLogoMaxHeight: str(input.loginLogoMaxHeight, ''),
     loginLogoMaxWidth: str(input.loginLogoMaxWidth, ''),
     loginShowHeading: bool(input.loginShowHeading, true),
@@ -112,6 +116,8 @@ export function applyLiteConfig(raw: unknown, defaults?: { jmapServerUrl?: strin
     accountManagementLabel: str(input.accountManagementLabel, ''),
     // Same browser-side switches as the server build (lib/outgoing-hosts.ts).
     noThirdPartyTraffic: parseNoThirdPartyValue(input.noThirdPartyTraffic),
+    // A list or a comma-separated string, as TRUSTED_AUTHSERV_IDS takes it.
+    trustedAuthservIds: parseTrustedAuthservIds(input.trustedAuthservIds),
     oauthRevokeOnSignOut: bool(input.oauthRevokeOnSignOut, true),
     ...LITE_FORCED_FLAGS,
   };
@@ -123,6 +129,20 @@ export function applyLiteConfig(raw: unknown, defaults?: { jmapServerUrl?: strin
  */
 export function liteStalwartDefaults(): { jmapServerUrl: string } {
   return { jmapServerUrl: typeof window === 'undefined' ? '' : window.location.origin };
+}
+
+/**
+ * The operator's sidebar apps in Lite. Lite ships `frame-src 'self'`
+ * (scripts/lite/lib.mjs) and can't see what a host sends instead, so an inline
+ * app on another origin opens in a tab.
+ */
+function liteSidebarApps(raw: unknown): AdminSidebarApp[] {
+  const pageOrigin = typeof window === 'undefined' ? '' : window.location.origin;
+  return sanitizeDefaultSidebarApps(raw).map((app) => {
+    if (app.openMode !== 'inline' || appUrlToFrameOrigin(app.url) === pageOrigin) return app;
+    const { allow: _allow, ...rest } = app;
+    return { ...rest, openMode: 'tab' };
+  });
 }
 
 /**
@@ -145,12 +165,18 @@ export function applyLitePolicy(raw: unknown): SettingsPolicy {
     forceEnabledPlugins: [],
     approvedPlugins: [],
     forceEnabledThemes: [],
-    defaultSidebarApps: [],
+    defaultSidebarApps: liteSidebarApps(input.defaultSidebarApps),
     organisation: sanitizeOrganisationPolicy(input.organisation),
     // A scope can't switch back on what Lite can't do.
     scopes: sanitizeScopes(input.scopes).map((scope) => ({
       ...scope,
-      policy: { ...scope.policy, features: { ...scope.policy.features, ...LITE_PINNED_FEATURES } },
+      policy: {
+        ...scope.policy,
+        features: { ...scope.policy.features, ...LITE_PINNED_FEATURES },
+        ...(scope.policy.defaultSidebarApps
+          ? { defaultSidebarApps: liteSidebarApps(scope.policy.defaultSidebarApps) }
+          : {}),
+      },
     })),
   };
 }
@@ -162,4 +188,5 @@ const LITE_PINNED_FEATURES = {
   // Kept by this app's server, which Lite does not have.
   accountArchiveEnabled: false,
   accountArchivePasswordsEnabled: false,
+  remoteContentProxyEnabled: false,
 } as const;

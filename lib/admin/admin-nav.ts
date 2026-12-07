@@ -24,6 +24,7 @@ export const ADMIN_PAGE_IDS = [
   'org-sharing',
   'org-labels',
   'org-proofreading',
+  'org-team-mailboxes',
   'org-calendars',
   'org-notices',
   'org-devices',
@@ -82,11 +83,12 @@ export const ADMIN_PAGES: readonly AdminPageDef[] = [
     group: 'top',
     keywords: 'settings application name jmap server url demo mode stalwart features search engine indexing',
     sections: [
-      { id: 'general', title: 'General', keywords: 'app name jmap url custom endpoint demo mode stalwart indexing' },
+      { id: 'general', title: 'General', keywords: 'app name jmap url internal url docker container custom endpoint demo mode stalwart indexing' },
       { id: 'login', title: 'Login page', keywords: 'version 2fa totp code access token remember me heading subtitle' },
       { id: 'servers', title: 'JMAP servers', keywords: 'multi server domain auto pick list' },
       { id: 'wopi', title: 'Document editing', keywords: 'wopi collabora onlyoffice office files host url' },
       { id: 'bimi', title: 'Brand logos', keywords: 'bimi vmc cmc mark certificate sender logo icon dmarc' },
+      { id: 'sender-check', title: 'Sender check', keywords: 'trusted mail servers authserv authentication results unverified sender gateway spf dkim dmarc legacy proxy gmail' },
       { id: 'logging', title: 'Logging', keywords: 'log level format json text debug' },
       { id: 'sync', title: 'Settings sync', keywords: 'session secret devices' },
     ],
@@ -207,9 +209,19 @@ export const ADMIN_PAGES: readonly AdminPageDef[] = [
     label: 'Proofreading',
     description: 'Spelling and grammar checks while users write: required, off, or their choice',
     group: 'organisation',
-    keywords: 'proofreading spelling grammar spell check languagetool writing language mandatory required',
+    keywords: 'proofreading spelling grammar spell check languagetool writing language mandatory required notice disclaimer',
     sections: [
-      { id: 'proofreading', title: 'Proofreading', keywords: 'checker plugin required lock language force' },
+      { id: 'proofreading', title: 'Proofreading', keywords: 'checker plugin required lock language force notice disclaimer wording text' },
+    ],
+  },
+  {
+    id: 'org-team-mailboxes',
+    label: 'Team mailboxes',
+    description: 'Notes and assignment in mailboxes a group shares',
+    group: 'organisation',
+    keywords: 'team mailbox group shared info support notes note assign assignment done mention collaborate',
+    sections: [
+      { id: 'team-mailboxes', title: 'Team mailboxes', keywords: 'notes assignment group shared mailbox' },
     ],
   },
   {
@@ -350,7 +362,7 @@ export interface AdminLocation {
  * Reads the admin location from a pathname (without the base path, as
  * `usePathname()` gives it). Null when the path is not inside /admin.
  * An unknown page name counts as the index rather than a 404: the login and
- * password routes are separate pages and never get here.
+ * password routes are separate pages (isAdminPanelPath) and never get here.
  */
 export function parseAdminPath(pathname: string): AdminLocation | null {
   if (pathname !== ADMIN_ROOT && !pathname.startsWith(`${ADMIN_ROOT}/`)) return null;
@@ -367,6 +379,20 @@ export function parseAdminPath(pathname: string): AdminLocation | null {
   const def = adminPageDef(first);
   const detail = def.hasDetail && rest.length > 0 ? rest.join('/') : null;
   return { page: first, detail };
+}
+
+/** Admin pages with a route of their own, outside the panel's one route. */
+const SEPARATE_ADMIN_ROUTES = ['/admin/login', '/admin/change-password'];
+
+/**
+ * Whether an app-relative path (query and hash allowed) is shown by the
+ * panel's one route, so moving there from another such path needs no route
+ * transition (navigateAdmin).
+ */
+export function isAdminPanelPath(path: string): boolean {
+  const pathname = path.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
+  if (pathname !== ADMIN_ROOT && !pathname.startsWith(`${ADMIN_ROOT}/`)) return false;
+  return !SEPARATE_ADMIN_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));
 }
 
 /** The app-relative path of a page, or of one of its detail pages. */

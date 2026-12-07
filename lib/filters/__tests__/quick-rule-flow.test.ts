@@ -8,7 +8,7 @@ import { useEmailStore } from '@/stores/email-store';
 import { useFilterStore } from '@/stores/filter-store';
 import { useToastStore } from '@/stores/toast-store';
 import { useQuickRuleStore } from '@/stores/quick-rule-store';
-import { executePlan, runPresetRule, saveEditorRule, type QuickRuleText } from '../quick-rule-flow';
+import { executePlan, openRuleWithSenders, runPresetRule, saveEditorRule, type QuickRuleText } from '../quick-rule-flow';
 import { emailHooks } from '@/lib/plugin-hooks';
 import type { QuickRuleTarget } from '../quick-rule-target';
 import { collectSenders, sharedDomain, type QuickRuleSubject } from '../quick-rules';
@@ -187,9 +187,63 @@ describe('quick rules from a message', () => {
     expect(batchMoveToMailbox).toHaveBeenCalledWith(accountA.client, 'news', { emailIds: ['e1', 'e3'], client: accountB.client, accountId: 'b' });
   });
 
+  it('offers to file mail moved out of Spam, but not mail still in Spam', async () => {
+    accountB.client.queryEmailFields.mockResolvedValue([
+      { id: 'e1', mailboxIds: { inbox: true, junk: false }, keywords: { $junk: true }, from: [{ email: 'abuse@seznam.cz' }] },
+    ]);
+    await runPresetRule({ target: targetFor(accountB, 'b'), preset: { kind: 'move_sender', mailbox: news }, subject: subject('abuse@seznam.cz'), sourceMailboxId: 'inbox', text });
+    expect(lastToast().tertiaryAction?.label).toBe('rule_apply_existing(1)');
+
+    accountB.client.queryEmailFields.mockResolvedValue([
+      { id: 'e2', mailboxIds: { junk: true }, keywords: { $junk: true }, from: [{ email: 'reports@seznam.cz' }] },
+    ]);
+    await runPresetRule({ target: targetFor(accountB, 'b'), preset: { kind: 'move_sender', mailbox: news }, subject: subject('reports@seznam.cz'), sourceMailboxId: 'junk', text });
+    expect(lastToast().title).toMatch(/^rule_(created|merged)/);
+    expect(lastToast().tertiaryAction).toBeUndefined();
+  });
+
   it('offers no apply action when nothing in the folder matches', async () => {
     await runPresetRule({ target: targetFor(accountB, 'b'), preset: { kind: 'move_sender', mailbox: news }, subject: subject('anna@acme.com'), sourceMailboxId: 'inbox', text });
     expect(lastToast().tertiaryAction).toBeUndefined();
+  });
+
+  it('opens the latest editable rule with the new sender prefilled and does not save yet', async () => {
+    accountB = mockSieveAccount('b', [{ name: 'filters', content: generateScript([rule('first')]), isActive: true }]);
+    await openRuleWithSenders(
+      targetFor(accountB, 'b'),
+      'first',
+      [{ email: 'bob@acme.com' }],
+      'inbox',
+      text,
+    );
+
+    expect(accountB.writes()).toBe(0);
+    expect(useQuickRuleStore.getState().editor).toMatchObject({
+      mode: 'edit',
+      rule: {
+        id: 'first',
+        conditions: [{
+          field: 'from',
+          comparator: 'address_is',
+          value: ['anna@acme.com', 'bob@acme.com'],
+        }],
+      },
+    });
+  });
+
+  it('does not open a rule that came to need all of several conditions after the menu listed it', async () => {
+    const both = rule('first', {
+      conditions: [
+        { field: 'subject', comparator: 'contains', value: 'invoice' },
+        { field: 'to', comparator: 'contains', value: 'billing@' },
+      ],
+    });
+    accountB = mockSieveAccount('b', [{ name: 'filters', content: generateScript([both]), isActive: true }]);
+    useQuickRuleStore.setState({ editor: null } as never);
+    await openRuleWithSenders(targetFor(accountB, 'b'), 'first', [{ email: 'bob@acme.com' }], 'inbox', text);
+
+    expect(useQuickRuleStore.getState().editor).toBeNull();
+    expect(lastToast().title).toBe('rules.no_rule_fits');
   });
 
   it('saves "Create rule…" as built, at the top, without merging', async () => {

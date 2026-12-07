@@ -82,6 +82,23 @@ describe('formatting toolbar in a narrow composer', () => {
     expect(rowStops).toHaveLength(1);
   });
 
+  it('lights up "More formatting" while the format painter behind it is armed', async () => {
+    await setup();
+    await resize(561);
+    const more = rowItem('more-formatting') as HTMLButtonElement;
+    expect(more).not.toHaveAttribute('data-active');
+
+    fireEvent.click(more);
+    const painter = toolbar().querySelector<HTMLButtonElement>('[data-toolbar-item="format-painter"]')!;
+    fireEvent.click(painter);
+    expect(painter).toHaveAttribute('aria-pressed', 'true');
+    expect(more).toHaveAttribute('data-active', 'true');
+
+    // Put down again: nothing left to show.
+    fireEvent.click(painter);
+    expect(more).not.toHaveAttribute('data-active');
+  });
+
   it('brings everything back into the row when the composer gets wider', async () => {
     await setup();
     await resize(400);
@@ -90,6 +107,45 @@ describe('formatting toolbar in a narrow composer', () => {
     expect(rowItem('heading-1')).not.toBeNull();
     expect(rowItem('undo')).not.toBeNull();
     expect(rowItem('more-formatting')).toBeNull();
+  });
+});
+
+// #1936: buttons a plugin adds (composer-format-actions) come after the
+// toolbar's own, drawn like them, and stay in the row.
+describe('extra buttons in the formatting toolbar', () => {
+  async function setupWith(onClick: () => void) {
+    let ready = false;
+    render(
+      <RichTextEditor
+        content="<p>Hello</p>"
+        onChange={() => {}}
+        onEditorReady={() => { ready = true; }}
+        extraActions={[{ key: 'emoji:pick', label: 'Emoji', icon: <span>E</span>, onClick }]}
+      />,
+    );
+    await waitFor(() => expect(ready).toBe(true));
+  }
+
+  it("draws them like the toolbar's own buttons and runs the click without taking the text's focus", async () => {
+    const onClick = vi.fn();
+    await setupWith(onClick);
+    const button = rowItem('extra:emoji:pick') as HTMLButtonElement;
+    expect(button).toHaveAccessibleName('Emoji');
+    expect(button.className).toBe((rowItem('bold') as HTMLElement).className);
+    // After the toolbar's own buttons.
+    expect(button.compareDocumentPosition(rowItem('undo')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    fireEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps them in the row when the toolbar folds', async () => {
+    await setupWith(vi.fn());
+    await resize(400);
+    expect(rowItem('more-formatting')).not.toBeNull();
+    expect(rowItem('extra:emoji:pick')).not.toBeNull();
+    expect(rowItem('extra:emoji:pick')!.closest('[data-toolbar-more-panel]')).toBeNull();
   });
 });
 
@@ -105,6 +161,11 @@ describe('formattingFoldCount', () => {
     expect(counts[0]).toBe(0);
     for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1]);
     expect(counts[counts.length - 1]).toBe(5);
+  });
+
+  it('makes room for extra buttons', () => {
+    expect(formattingFoldCount(760, sizes)).toBe(0);
+    expect(formattingFoldCount(760, { ...sizes, extraButtons: 2 })).toBe(1);
   });
 
   it('makes room for the text direction button', () => {

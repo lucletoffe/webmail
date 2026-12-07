@@ -3,7 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { mainWindowStorage } from '@/lib/popout/window-role';
 import { IS_DESKTOP_BUILD } from '@/lib/desktop/flag';
 import { forgetDesktopServer } from '@/lib/desktop/bridge';
-import { generateAccountId, generateAvatarColor, getMaxAccounts } from '@/lib/account-utils';
+import { generateAccountId, getMaxAccounts, pickAccountColor, reassignClashingAccountColors } from '@/lib/account-utils';
 import { authHooks } from '@/lib/plugin-hooks';
 import { clearEvicted, dropEvictedOwner, isEvicted, mailServerKey, markEvicted, rememberEvictedOwner } from '@/lib/offline/state';
 
@@ -11,7 +11,7 @@ export type AccountRemovalReason = 'explicit' | 'evicted' | 'wiped';
 
 const removalListeners = new Set<(accountId: string, reason: AccountRemovalReason) => void>();
 
-/** Told before an account leaves the registry, and why. */
+/** Told when an account's session is evicted or its entry leaves the registry. */
 export function onAccountRemoved(listener: (accountId: string, reason: AccountRemovalReason) => void): () => void {
   removalListeners.add(listener);
   return () => removalListeners.delete(listener);
@@ -101,6 +101,8 @@ interface AccountState {
    * offline data goes with it; 'evicted' when the app dropped it by itself.
    */
   removeAccount: (accountId: string, reason?: AccountRemovalReason) => void;
+  /** End a remembered session without forgetting its sign-in target. */
+  requireSignIn: (accountId: string) => void;
   setActiveAccount: (accountId: string) => void;
   setDefaultAccount: (accountId: string) => void;
   getDefaultAccount: () => AccountEntry | null;
@@ -158,7 +160,9 @@ export const useAccountStore = create<AccountState>()(
         }
 
         const cookieSlot = state.getNextCookieSlot();
-        const avatarColor = generateAvatarColor(entry.email || entry.username);
+        // A hue none of the other accounts has, so the dots in the unified
+        // mailbox tell them apart (#1968).
+        const avatarColor = pickAccountColor(state.accounts.map((a) => a.avatarColor));
         const isDefault = state.accounts.length === 0; // first account is default
 
         const account: AccountEntry = {
@@ -178,6 +182,25 @@ export const useAccountStore = create<AccountState>()(
         void authHooks.onAccountAdd.emit({ accountId: id });
 
         return id;
+      },
+
+      requireSignIn: (accountId) => {
+        const account = get().getAccountById(accountId);
+        if (!account) return;
+        // An admin's impersonation ran on an app password that has ended:
+        // nobody here can sign in to it again.
+        if ((!account.rememberMe && !account.awaitingSignIn) || account.impersonated) {
+          get().removeAccount(accountId, 'evicted');
+          return;
+        }
+        if (!isEvicted(accountId)) markEvicted(accountId);
+        if (IS_DESKTOP_BUILD && isEvicted(accountId)) rememberEvictedOwner(accountId, account);
+        for (const listener of [...removalListeners]) listener(accountId, 'evicted');
+        get().updateAccount(accountId, {
+          awaitingSignIn: true, isConnected: false, hasError: false, errorMessage: undefined,
+          providerSession: false,
+        });
+        if (get().activeAccountId === accountId) set({ activeAccountId: null });
       },
 
       removeAccount: (accountId, reason = 'explicit') => {
@@ -299,6 +322,17 @@ export const useAccountStore = create<AccountState>()(
         activeAccountId: state.activeAccountId,
         defaultAccountId: state.defaultAccountId,
       }),
+      // 1: accounts were coloured by a hash of the address, so two could land
+      // on the same or a nearby hue, and some got red. Those get a new
+      // colour once (#1968).
+      version: 1,
+      migrate: (persisted, version) => {
+        const state = persisted as { accounts?: AccountEntry[] } | null;
+        if (version < 1 && state && Array.isArray(state.accounts)) {
+          return { ...state, accounts: reassignClashingAccountColors(state.accounts) };
+        }
+        return state;
+      },
       // `isConnected` / `hasError` describe a *live* JMAP client, which never
       // survives a reload - yet the whole entry is persisted, so a fresh tab
       // rehydrated them as still-connected. Consumers then treated an account
