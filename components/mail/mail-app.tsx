@@ -131,7 +131,7 @@ import { useNewMailAlerts } from "@/hooks/use-new-mail-alerts";
 import { useMailStatusAnnouncements } from "@/hooks/use-mail-status-announcements";
 import { cn, formatDateTime, generateUUID, getMailboxPath } from "@/lib/utils";
 import { localizeMailboxName } from "@/lib/mailbox-label";
-import { KEYWORD_PREFIX, KEYWORD_PREFIX_LEGACY, conversationInList, emailKeyFor, getThreadTagIds, groupEmailsByThread, threadKeyFor } from "@/lib/thread-utils";
+import { KEYWORD_PREFIX, KEYWORD_PREFIX_LEGACY, conversationInList, emailKeyFor, getThreadTagIds, groupEmailsByThread, threadKeyFor, listFolderRole, listShowsEachMessage } from "@/lib/thread-utils";
 import { shownListEmails, stepListEmail } from "@/lib/list-step";
 import { listBesideReader, returnToListAfterAction } from "@/lib/return-to-list";
 import { refreshRepliedThread } from "@/lib/replied-thread";
@@ -921,6 +921,16 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
   // "Show emails as individual messages" keeps the single message.
   const disableThreading = useSettingsStore((s) => s.disableThreading);
   const paneConversationView = interfaceLayout !== 'mountain-view' && !isMobile && !disableThreading && !isScheduledView;
+  // One list row per message, as the list draws it: Drafts too. What a
+  // selection and the open message's row stand for follows it.
+  const listEachMessage = listShowsEachMessage({
+    disableThreading,
+    isScheduledView,
+    folderRole: listFolderRole({
+      mailboxes, mailboxId: selectedMailbox, searching: !!searchQuery || !isFilterEmpty(searchFilters),
+      searchMailboxId, unifiedRole: isUnifiedView ? unifiedRole : null,
+    }),
+  });
   const readerConversationView = mvConversationView || paneConversationView;
   // In an account-scoped scheduled view the visible rows are a filtered subset
   // of the loaded page, so "has more" must reflect that account's own total
@@ -1192,9 +1202,9 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
   // conversation, every message of that conversation the list holds.
   const selectedRowEmails = useMemo((): Email[] => {
     if (!selectedEmail) return [];
-    if (!readerConversationView || disableThreading || isScheduledView) return [selectedEmail];
+    if (!readerConversationView || listEachMessage) return [selectedEmail];
     return conversationInList(selectedEmail, activeEmails);
-  }, [selectedEmail, readerConversationView, disableThreading, isScheduledView, activeEmails]);
+  }, [selectedEmail, readerConversationView, listEachMessage, activeEmails]);
   const toggleStarWithUndo = async (email: Email): Promise<void> => {
     if (!client) return;
     const wasStarred = email.keywords?.$flagged === true;
@@ -1252,11 +1262,11 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
     } else if (!(await confirmMailRemoval('delete', count, confirmDialog, tRemove))) {
       return false;
     }
-    const rows = selectionRowCount(resolveSelectedEmails(useEmailStore.getState()), count, disableThreading);
+    const rows = selectionRowCount(resolveSelectedEmails(useEmailStore.getState()), count, listEachMessage);
     const restore = permanent ? null : restoreBatchesForSelection(client);
     opts.beforeDelete?.();
     await runBatchEmailAction(() => batchDelete(client, permanent), {
-      success: batchToastTitle(t, permanent ? 'delete' : 'trash', rows, disableThreading),
+      success: batchToastTitle(t, permanent ? 'delete' : 'trash', rows, listEachMessage),
       error: t('notifications.error_deleting'),
       undo: undoMoveAction(client, restore, undo, undefined, opts.reopen),
     });
@@ -1329,10 +1339,10 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
         const count = selectedEmailKeys.size;
         if (!(await confirmMailRemoval('archive', count, confirmDialog, tRemove))) return;
         // Counted as the selection bar counts: conversations (mail-18).
-        const rows = selectionRowCount(resolveSelectedEmails(useEmailStore.getState()), count, disableThreading);
+        const rows = selectionRowCount(resolveSelectedEmails(useEmailStore.getState()), count, listEachMessage);
         const restore = restoreBatchesForSelection(client);
         await runBatchEmailAction(() => batchArchive(client), {
-          success: batchToastTitle(t, 'archive', rows, disableThreading),
+          success: batchToastTitle(t, 'archive', rows, listEachMessage),
           undo: undoMoveAction(client, restore, undo),
           error: t('notifications.error_archiving'),
           describeError: (error) => error instanceof ArchiveMailboxNotFoundError
@@ -1515,7 +1525,7 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
       }
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [activeEmails, selectedEmail, selectedRowEmails, client, selectedMailbox, isMobile, selectedEmailKeys, mailboxes, isScheduledView, mvShell, cursorOnly, showCrossStarred, isUnifiedView, unifiedRole, archiveActionEnabled, deepLinkPane, disableThreading]);
+  }), [activeEmails, selectedEmail, selectedRowEmails, client, selectedMailbox, isMobile, selectedEmailKeys, mailboxes, isScheduledView, mvShell, cursorOnly, showCrossStarred, isUnifiedView, unifiedRole, archiveActionEnabled, deepLinkPane, listEachMessage]);
 
   // Initialize keyboard shortcuts
   // Mountain View keeps the ticked rows while a message is read (#1231). The
@@ -1641,14 +1651,14 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
   const moveSelectionTo = async (mailboxId: string) => {
     if (!client) return;
     // Counted as the selection bar counts: conversations when it shows them (mail-p3-7).
-    const rows = selectionRowCount(resolveSelectedEmails(useEmailStore.getState()), selectedEmailKeys.size, disableThreading);
+    const rows = selectionRowCount(resolveSelectedEmails(useEmailStore.getState()), selectedEmailKeys.size, listEachMessage);
     const restore = restoreBatchesForSelection(client);
     const receipts: CrossAccountMoveReceipt[] = [];
     // The folder is one of the selection's own login (moveFoldersFor).
     const offered = moveFoldersFor(resolveSelectedEmails(useEmailStore.getState()));
     const destination = offered.mailboxes.find((m) => m.id === mailboxId);
     await runBatchEmailAction(() => useEmailStore.getState().batchMoveToMailbox(client, mailboxId, undefined, receipts), {
-      success: batchToastTitle(t, 'move', rows, disableThreading, destination ? getMailboxPath(destination, offered.mailboxes) : undefined),
+      success: batchToastTitle(t, 'move', rows, listEachMessage, destination ? getMailboxPath(destination, offered.mailboxes) : undefined),
       error: tNotifications('move_failed'),
       undo: undoMoveAction(client, restore, undo, receipts),
     });
@@ -7429,7 +7439,7 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
                   // The folders of the conversation's own login (moveFoldersFor).
                   const offered = moveFoldersFor([target]);
                   // What its row in the list stands for (#1885).
-                  const members = disableThreading ? [] : conversationInList(target, activeEmails);
+                  const members = listEachMessage ? [] : conversationInList(target, activeEmails);
                   return {
                     mailboxes: offered.mailboxes,
                     moveHeading: offered.owner,

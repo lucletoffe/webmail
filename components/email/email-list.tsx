@@ -53,7 +53,7 @@ import { MailListRowsSkeleton, type MailRowShape } from "@/components/boot-skele
 import { densityShowsAttachmentChips, type Density } from "@/lib/density";
 import { useUIStore } from "@/stores/ui-store";
 import { useMessageListTabsStore } from "@/stores/message-list-tabs-store";
-import { emailKeyFor, groupEmailsByThread, sortThreadGroups, threadKeyFor, getEmailTagIds, getThreadTagIds } from "@/lib/thread-utils";
+import { emailKeyFor, groupEmailsByThread, sortThreadGroups, threadKeyFor, getEmailTagIds, getThreadTagIds, listFolderRole, listShowsEachMessage } from "@/lib/thread-utils";
 import { useContextMenu } from "@/hooks/use-context-menu";
 import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 import { useTranslations } from "next-intl";
@@ -379,11 +379,20 @@ export function EmailList({
   const activeAccountId = useAuthStore((state) => state.activeAccountId);
   const activeTabId = useMessageListTabsStore((state) => state.activeTabId);
 
+  const eachMessage = listShowsEachMessage({
+    disableThreading,
+    isScheduledView,
+    folderRole: listFolderRole({
+      mailboxes, mailboxId: rowsView.mailboxId, searching: !!searchQuery || !isFilterEmpty(searchFilters),
+      searchMailboxId, unifiedRole: rowsView.isUnifiedView ? rowsView.unifiedRole : null,
+    }),
+  });
+
   const allThreadGroups = useMemo(() => {
     const listOrder = searchQuery || crossView || !isFilterEmpty(searchFilters) ? [] : fetchedListOrder;
-    const groups = groupEmailsByThread(emails, disableThreading || isScheduledView, threadEmailCounts);
+    const groups = groupEmailsByThread(emails, eachMessage, threadEmailCounts);
     return sortThreadGroups(groups, listOrder, { keepServerTextOrder, held: listHold?.keywords });
-  }, [emails, disableThreading, isScheduledView, threadEmailCounts, fetchedListOrder, keepServerTextOrder, searchQuery, crossView, searchFilters, listHold]);
+  }, [emails, eachMessage, threadEmailCounts, fetchedListOrder, keepServerTextOrder, searchQuery, crossView, searchFilters, listHold]);
 
   // Mountain View's "Unread first" inbox: the Unread section's conversations
   // go first, under a header each section has, and a folded section's rows
@@ -807,7 +816,7 @@ export function EmailList({
   );
   // The rows the selection covers: what the bar, the pane and the toasts
   // count (mail-18). A conversation row ticks all its loaded messages.
-  const selectionRows = selectionRowCount(selectedEmailsForRemoval, selectedEmailKeys.size, disableThreading);
+  const selectionRows = selectionRowCount(selectedEmailsForRemoval, selectedEmailKeys.size, eachMessage);
   // "Move to" offers the folders of the login the messages are in
   // (moveFoldersFor): for a selection only while every message is in one.
   const selectionFolders = useMoveFolders(selectedEmailsForRemoval);
@@ -946,7 +955,7 @@ export function EmailList({
     const restore = restoreBatchesForSelection(client);
     try {
       await runBatchEmailAction(() => batchArchive(client), {
-        success: batchToastTitle(tRoot, 'archive', rows, disableThreading),
+        success: batchToastTitle(tRoot, 'archive', rows, eachMessage),
         error: tNotifications('error_archiving'),
         describeError: (error) => error instanceof ArchiveMailboxNotFoundError
           ? tViewer('archive_mailbox_not_found')
@@ -972,7 +981,7 @@ export function EmailList({
       const destination = folders.find((m) => m.id === mailboxId);
       await runBatchEmailAction(() => batchMoveToMailbox(client, mailboxId, undefined, receipts), {
         // "3 conversations moved to Family" (mail-18).
-        success: batchToastTitle(tRoot, 'move', rows, disableThreading, destination ? getMailboxPath(destination, folders) : undefined),
+        success: batchToastTitle(tRoot, 'move', rows, eachMessage, destination ? getMailboxPath(destination, folders) : undefined),
         error: tNotifications('move_failed'),
         undo: undoMoveAction(client, restore, undo, receipts),
       });
@@ -1011,7 +1020,7 @@ export function EmailList({
     const restore = isInTrash ? null : restoreBatchesForSelection(client);
     try {
       await runBatchEmailAction(() => batchDelete(client, isInTrash), {
-        success: batchToastTitle(tRoot, isInTrash ? 'delete' : 'trash', rows, disableThreading),
+        success: batchToastTitle(tRoot, isInTrash ? 'delete' : 'trash', rows, eachMessage),
         error: tNotifications('error_deleting'),
         undo: undoMoveAction(client, restore, undo),
       });
@@ -1117,7 +1126,7 @@ export function EmailList({
 
   // What the bar and the pane call the selection: conversations, as the list
   // shows them, or emails when conversations are off.
-  const selectionTitle = disableThreading
+  const selectionTitle = eachMessage
     ? t('batch_actions.selected_messages', { count: selectedEmailKeys.size })
     : tListExtra('selected_conversations', { count: selectionRows });
 
@@ -1135,16 +1144,16 @@ export function EmailList({
   const inPlainFolder = !!currentMailbox && !searchQuery.trim() && isFilterEmpty(searchFilters) && !isUnifiedView;
   const viewTotal = Math.max(
     inPlainFolder
-      ? (disableThreading ? currentMailbox.totalEmails : (currentMailbox.totalThreads || currentMailbox.totalEmails))
+      ? (eachMessage ? currentMailbox.totalEmails : (currentMailbox.totalThreads || currentMailbox.totalEmails))
       : totalEmails,
     selectionRows + 1,
   );
   const selectAllLabel = inPlainFolder
-    ? tRoot(disableThreading ? 'mail_p2_list.select_all_emails_in_folder' : 'mail_p2_list.select_all_in_folder', {
+    ? tRoot(eachMessage ? 'mail_p2_list.select_all_emails_in_folder' : 'mail_p2_list.select_all_in_folder', {
         count: viewTotal,
         folder: localizeMailboxName(currentMailbox.role, currentMailbox.name, (k) => tSidebar(`mailboxes.${k}`)),
       })
-    : tRoot(disableThreading ? 'mail_p2_list.select_all_emails' : 'mail_p2_list.select_all_conversations', { count: viewTotal });
+    : tRoot(eachMessage ? 'mail_p2_list.select_all_emails' : 'mail_p2_list.select_all_conversations', { count: viewTotal });
   const handleSelectAllInView = async () => {
     if (!client || selectingAll) return;
     const view = () => {
@@ -1513,7 +1522,7 @@ export function EmailList({
           <div className="flex items-center gap-2 min-w-0 animate-in fade-in slide-in-from-left-3 duration-300">
             {/* "5 conversations": the bar is narrow beside its buttons. */}
             <span className="text-sm font-medium text-foreground whitespace-nowrap truncate" title={selectionTitle}>
-              {disableThreading ? selectionTitle : tListExtra('conversation_count', { count: selectionRows })}
+              {eachMessage ? selectionTitle : tListExtra('conversation_count', { count: selectionRows })}
             </span>
           </div>
           <div className={cn("flex items-center flex-shrink-0 animate-in fade-in slide-in-from-right-3 duration-300", batchNarrow ? "gap-0" : "gap-0.5")}>
