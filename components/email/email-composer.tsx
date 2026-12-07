@@ -1384,6 +1384,10 @@ export function EmailComposer({
   const [validationErrors, setValidationErrors] = useState<{ to?: boolean; body?: boolean }>({});
   const [shakeField, setShakeField] = useState<string | null>(null);
   const [selectedIdentityId, setSelectedIdentityId] = useState<string | null>(initialData?.selectedIdentityId ?? null);
+  // Set once the user picks From by hand: a plugin's later From pick then
+  // leaves it alone (onSelectReplyIdentity). The signature doesn't depend on
+  // it in this fork: every identity signs with its own.
+  const [identityPickedByUser, setIdentityPickedByUser] = useState(false);
   const [subAddressTag, setSubAddressTag] = useState<string>(initialData?.subAddressTag ?? '');
   const [fromOverrideChosen, setFromOverrideEnabled] = useState<boolean>(initialData?.fromOverrideEnabled ?? false);
   // With the admin's customFromEnabled gate off, a draft saved with a custom
@@ -6140,6 +6144,7 @@ export function EmailComposer({
                       return;
                     }
                     setSelectedIdentityId(e.target.value);
+                    setIdentityPickedByUser(true);
                     notifyIdentitySelected(identities, e.target.value);
                   }}
                   className="flex-1 bg-transparent text-sm text-foreground outline-none cursor-pointer hover:text-muted-foreground transition-colors min-w-0 truncate"
