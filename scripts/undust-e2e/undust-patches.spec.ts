@@ -461,3 +461,69 @@ test("a re-opened draft written elsewhere goes out with its author's signature o
   const text = ((sent.draft.textBody as Array<{ partId: string }> | undefined) ?? []).map((part) => values[part.partId]?.value ?? "").join("");
   expect(countOf(text, LOCKED)).toBe(0);
 });
+
+/**
+ * Two replies of "Sprint priorities for next week" (thread-013) become drafts
+ * in Drafts, as an agent's IMAP APPEND leaves them; `run` sees that mailbox,
+ * then the messages go back where they were.
+ */
+async function withThreadDrafts(page: Page, run: () => Promise<void>) {
+  const set = (update: Record<string, unknown>) => page.request.post("/api/dev-jmap/api", {
+    data: { using: ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"], methodCalls: [["Email/set", { accountId: "dev-account-001", update }, "0"]] },
+  });
+  const asDraft = { mailboxIds: { "mb-drafts": true }, keywords: { $seen: true, $draft: true } };
+  await set({ "email-026": asDraft, "email-027": asDraft });
+  try {
+    await run();
+  } finally {
+    await set({
+      "email-026": { mailboxIds: { "mb-inbox": true }, keywords: {} },
+      "email-027": { mailboxIds: { "mb-sent": true }, keywords: { $seen: true } },
+    });
+  }
+}
+
+/** A proof capture, when UNDUST_E2E_SHOTS names a folder for them. */
+async function shot(page: Page, name: string) {
+  if (process.env.UNDUST_E2E_SHOTS) await page.screenshot({ path: `${process.env.UNDUST_E2E_SHOTS}/${name}.png` });
+}
+
+test("a conversation with a draft says so in the list, and Drafts lists each draft on its own", async ({ page }) => {
+  await withThreadDrafts(page, async () => {
+    await signIn(page);
+    const list = page.locator('[data-tour="email-list"]');
+    // Inbox: the conversation's row carries the upstream Draft mark (#1798),
+    // also for drafts dropped in from outside Bulwark.
+    const sprint = list.locator('[role="row"]', { hasText: "Sprint priorities for next week" }).first();
+    await expect(sprint.getByTestId("row-reply-draft")).toBeVisible();
+    await expect(sprint.getByTestId("row-reply-draft")).toHaveText(/draft/i);
+    // A conversation without a draft has none.
+    await expect(list.locator('[role="row"]').filter({ hasNotText: "Sprint priorities" }).first().getByTestId("row-reply-draft")).toHaveCount(0);
+    await shot(page, "inbox-draft-mark");
+    // The reading pane on a desktop, for the record (the upstream draft bar
+    // shows when the draft answers the open message).
+    await sprint.click();
+    await shot(page, "desktop-conversation");
+
+    // Drafts: one row per draft, each opening itself in the composer.
+    await page.locator('[data-testid="folder-row"][data-folder-role="drafts"]').first().click();
+    const rows = list.locator('[role="row"]', { hasText: "Re: Sprint priorities for next week" });
+    await expect(rows).toHaveCount(2);
+    await expect(list.getByTestId("row-reply-draft")).toHaveCount(0);
+    await shot(page, "drafts-each-draft");
+    // The older draft opens itself (a text draft: the plain-text editor).
+    await list.locator('[data-email-id="email-026"]').first().click();
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/Can we add the signature editor\?/);
+  });
+});
+
+test("on a phone, each draft of a conversation is marked Draft", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await withThreadDrafts(page, async () => {
+    await signIn(page);
+    await page.locator('[data-tour="email-list"] [role="row"]', { hasText: "Sprint priorities for next week" }).first().click();
+    await expect(page.getByTestId("conversation-draft-label")).toHaveCount(2);
+    await expect(page.getByTestId("conversation-draft-label").first()).toBeVisible();
+    await shot(page, "phone-conversation-drafts");
+  });
+});

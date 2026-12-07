@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { format, parseISO } from 'date-fns';
 import type { CalendarTask } from '@/lib/jmap/types';
 import type { IJMAPClient } from '@/lib/jmap/client-interface';
 import { debug } from '@/lib/debug';
@@ -7,8 +6,7 @@ import { taskHooks } from '@/lib/plugin-hooks';
 import { taskToView } from '@/lib/plugin-projection';
 import { applyPatchObject, patchedProperties } from '@/lib/jmap/patch-object';
 import { getClientByLocalAccountId } from './client-registry';
-import { getNextRecurrenceDate } from '@/lib/recurrence-expansion';
-import { findTaskOverride, occurrenceRecurrenceId, overridePatch, taskSeriesId } from '@/lib/calendar-tasks';
+import { findTaskOverride, nextOpenOccurrence, occurrenceRecurrenceId, overridePatch, taskSeriesId } from '@/lib/calendar-tasks';
 
 /**
  * One signed-in login whose tasks the list shows next to the others'
@@ -256,37 +254,51 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
     // Expanded occurrences carry recurrenceId and their master's id in
     // seriesId; a `:` in the id is no sign of one, other logins' and shared
     // accounts' ids have it. originalId is a shared task's id in its account.
-    const isOccurrence = !!task.recurrenceId && !!task.seriesId;
     const masterId = taskSeriesId(task);
-    const master = get().tasks.find((t) => t.id === masterId) || task;
-    const recurrenceId = occurrenceRecurrenceId(task);
+    const localMaster = get().tasks.find((t) => t.id === masterId) || task;
+    const target = splitLoginId(masterId);
+    const targetClient = clientOf(client, target.localAccountId);
+    // A series is read from the server first: another device may have set
+    // overrides the list doesn't have yet, and writing the whole map from the
+    // list's copy would wipe them.
+    const isOccurrence = !!(task.recurrenceId && task.seriesId);
+    const freshMaster = isOccurrence || localMaster.recurrenceRules?.length
+      ? await targetClient.getCalendarTask?.(target.raw)
+      : null;
+    const master = freshMaster
+      ? (target.localAccountId ? prefixTask(freshMaster, target.localAccountId) : freshMaster)
+      : localMaster;
+    // Ticking off a series completes one occurrence, the first still open,
+    // wherever it is ticked; the series keeps its dates, so the done date
+    // stays done in the calendar.
+    const occurrence = isOccurrence ? task : nextOpenOccurrence(master);
+    const recurrenceId = occurrence ? occurrenceRecurrenceId(occurrence) : null;
 
-    if (isOccurrence && recurrenceId) {
-      const isCompleted = task.progress === 'completed';
-      const newProgress: CalendarTask['progress'] = isCompleted ? 'needs-action' : 'completed';
-      const existingEntry = findTaskOverride(master.recurrenceOverrides, recurrenceId) || {};
-      const overrideEntry: Partial<CalendarTask> & { excluded?: boolean } = {
-        ...existingEntry,
+    if (occurrence && recurrenceId) {
+      const newProgress: CalendarTask['progress'] = occurrence.progress === 'completed' ? 'needs-action' : 'completed';
+      const overrideEntry: Record<string, unknown> = {
+        ...(findTaskOverride(master.recurrenceOverrides, recurrenceId) || {}),
         progress: newProgress,
       };
-      delete (overrideEntry as Record<string, unknown>).id;
-      delete (overrideEntry as Record<string, unknown>).uid;
-      delete (overrideEntry as Record<string, unknown>)['@type'];
-      delete (overrideEntry as Record<string, unknown>).calendarIds;
-      delete (overrideEntry as Record<string, unknown>).recurrenceRules;
-      delete (overrideEntry as Record<string, unknown>).recurrenceOverrides;
+      for (const key of ['id', 'uid', '@type', 'calendarIds', 'recurrenceRules', 'recurrenceOverrides']) delete overrideEntry[key];
+      const overrides = { ...(master.recurrenceOverrides || {}), [recurrenceId]: overrideEntry } as CalendarTask['recurrenceOverrides'];
+      // The series is done when no occurrence is left open, and open again
+      // when one of them is reopened.
+      const seriesProgress: CalendarTask['progress'] | undefined = newProgress === 'completed'
+        ? (nextOpenOccurrence({ ...master, recurrenceOverrides: overrides }) ? undefined : 'completed')
+        : (master.progress === 'completed' ? 'needs-action' : undefined);
+      const patch = {
+        ...overridePatch(master, recurrenceId, overrideEntry),
+        ...(seriesProgress ? { progress: seriesProgress } : {}),
+      };
 
-      const target = splitLoginId(masterId);
-      await clientOf(client, target.localAccountId).updateCalendarTask(target.raw, overridePatch(master, recurrenceId, overrideEntry as Record<string, unknown>));
+      await targetClient.updateCalendarTask(target.raw, patch);
       set({
-        tasks: get().tasks.map((t) => {
-          if (t.id !== masterId) return t;
-          const current = t.recurrenceOverrides || {};
-          return {
-            ...t,
-            recurrenceOverrides: { ...current, [recurrenceId]: overrideEntry },
-            updated: new Date().toISOString(),
-          };
+        tasks: get().tasks.map((t) => t.id !== masterId ? t : {
+          ...master,
+          recurrenceOverrides: overrides,
+          ...(seriesProgress ? { progress: seriesProgress } : {}),
+          updated: new Date().toISOString(),
         }),
       });
       // Plugins know the series' id, not the occurrence's.
@@ -294,54 +306,14 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
       return;
     }
 
-    let updates: Partial<CalendarTask>;
-
-    const refDateStr = task.due || task.start;
-    if (task.progress !== 'completed' && task.recurrenceRules?.length && refDateStr) {
-      const refDate = parseISO(refDateStr);
-      const nextDate = !isNaN(refDate.getTime())
-        ? getNextRecurrenceDate(refDate, task.recurrenceRules[0])
-        : null;
-
-      if (nextDate) {
-        // LocalDateTime also for all-day tasks: keeps consistency across serializations
-        const dateFormat = task.showWithoutTime ? "yyyy-MM-dd'T'00:00:00" : "yyyy-MM-dd'T'HH:mm:ss";
-        const newDue = task.due ? format(nextDate, dateFormat) : null;
-        // A series without a due date repeats by its start.
-        let newStart = task.start && !task.due ? format(nextDate, dateFormat) : task.start;
-        if (task.start && task.due) {
-          const oldDue = parseISO(task.due);
-          const oldStart = parseISO(task.start);
-          if (!isNaN(oldDue.getTime()) && !isNaN(oldStart.getTime())) {
-            const shiftMs = nextDate.getTime() - oldDue.getTime();
-            const shiftedStart = new Date(oldStart.getTime() + shiftMs);
-            newStart = format(shiftedStart, dateFormat);
-          }
-        }
-        // Moving the anchor restarts the count, so the completed occurrence is used up here.
-        const [rule, ...otherRules] = task.recurrenceRules;
-        updates = {
-          progress: 'needs-action',
-          ...(newDue ? { due: newDue } : {}),
-          ...(newStart ? { start: newStart } : {}),
-          ...(rule.count != null ? { recurrenceRules: [{ ...rule, count: rule.count - 1 }, ...otherRules] } : {}),
-        };
-      } else {
-        updates = { progress: 'completed' };
-      }
-    } else {
-      const newProgress = task.progress === 'completed' ? 'needs-action' : 'completed';
-      updates = { progress: newProgress };
-    }
-
-    const target = splitLoginId(masterId);
-    await clientOf(client, target.localAccountId).updateCalendarTask(target.raw, updates);
+    const updates: Partial<CalendarTask> = { progress: master.progress === 'completed' ? 'needs-action' : 'completed' };
+    await targetClient.updateCalendarTask(target.raw, updates);
     set({
       tasks: get().tasks.map(t => t.id === masterId ? { ...t, ...updates, updated: new Date().toISOString() } : t),
     });
     // A toggle is reported as onTaskToggleComplete only, not also as
     // onTaskUpdate, so a plugin that listens to both sees each change once.
-    void taskHooks.onTaskToggleComplete.emit({ taskId: task.id, complete: task.progress !== 'completed' });
+    void taskHooks.onTaskToggleComplete.emit({ taskId: task.id, complete: updates.progress === 'completed' });
   },
 
   clearTasks: () => {

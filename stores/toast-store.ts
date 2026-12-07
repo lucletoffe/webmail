@@ -51,14 +51,19 @@ export const useToastStore = create<ToastStore>((set, get) => ({
       toasts: [...state.toasts, newToast],
     }));
     announce(toastAnnouncement(newToast), { assertive: toast.type === "error" });
-    void toastHooks.onToastShow.emit({
-      id, type: toast.type, title: toast.title, message: toast.message ?? "",
-    });
+    // A plugin's notice (a toast with a body of its own) is that plugin's
+    // business: other plugins hear neither its title nor that it went.
+    if (toast.content === undefined) {
+      void toastHooks.onToastShow.emit({
+        id, type: toast.type, title: toast.title, message: toast.message ?? "",
+      });
+    }
     // Errors and warnings stay in the bell's list after the toast is gone,
     // with the plugin that asked for one.
     if (toast.type === "error" || toast.type === "warning") {
       recordNotification({
         level: toast.type, title: toast.title, body: toast.message ?? "",
+        ...(toast.path ? { path: toast.path } : {}),
         ...(toast.pluginId ? { pluginId: toast.pluginId, pluginName: toast.pluginName ?? toast.pluginId } : {}),
       });
     }
@@ -72,11 +77,12 @@ export const useToastStore = create<ToastStore>((set, get) => ({
   },
 
   removeToast: (id) => {
-    if (!get().toasts.some((t) => t.id === id)) return;
+    const gone = get().toasts.find((t) => t.id === id);
+    if (!gone) return;
     set((state) => ({
       toasts: state.toasts.filter((toast) => toast.id !== id),
     }));
-    void toastHooks.onToastDismiss.emit({ id });
+    if (gone.content === undefined) void toastHooks.onToastDismiss.emit({ id });
   },
 
   clearToasts: () => {
@@ -95,6 +101,7 @@ interface ToastOptions {
   /** A plugin's toast: see Toast.pluginId. */
   pluginId?: string;
   pluginName?: string;
+  path?: string;
 }
 
 function showToast(type: Toast["type"], title: string, options?: string | ToastOptions, defaultDuration?: number): string {
@@ -110,6 +117,7 @@ function showToast(type: Toast["type"], title: string, options?: string | ToastO
     pauseOnHover: opts?.pauseOnHover,
     srHint: opts?.srHint,
     ...(opts?.pluginId ? { pluginId: opts.pluginId, pluginName: opts.pluginName } : {}),
+    ...(opts?.path ? { path: opts.path } : {}),
   });
 }
 

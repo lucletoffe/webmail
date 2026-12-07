@@ -15,6 +15,7 @@ export const BRANDING_OVERRIDE_KEYS = [
   'appDescription',
   'faviconUrl',
   'pwaIconUrl',
+  'notificationBadgeUrl',
   'pwaScreenshotMobileUrl',
   'pwaScreenshotDesktopUrl',
   'pwaThemeColor',
@@ -28,6 +29,7 @@ export const BRANDING_OVERRIDE_KEYS = [
   'loginPrivacyPolicyUrl',
   'loginWebsiteUrl',
   'loginUsernamePlaceholder',
+  'loginForgotPasswordUrl',
   'loginLayout',
   'loginBackgroundLightUrl',
   'loginBackgroundDarkUrl',
@@ -69,6 +71,7 @@ export interface DomainBrandingEntry {
   appDescription?: string;
   faviconUrl?: string;
   pwaIconUrl?: string;
+  notificationBadgeUrl?: string;
   pwaScreenshotMobileUrl?: string;
   pwaScreenshotDesktopUrl?: string;
   pwaThemeColor?: string;
@@ -82,6 +85,7 @@ export interface DomainBrandingEntry {
   loginPrivacyPolicyUrl?: string;
   loginWebsiteUrl?: string;
   loginUsernamePlaceholder?: string;
+  loginForgotPasswordUrl?: string;
   loginLayout?: string;
   loginBackgroundLightUrl?: string;
   loginBackgroundDarkUrl?: string;
@@ -102,6 +106,11 @@ const HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z
 
 // Hex colours only: the values are written into a <style> element.
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/** Whether a palette value is kept: a hex colour (#rgb, #rgba, #rrggbb or #rrggbbaa). */
+export function isBrandPaletteColor(value: string): boolean {
+  return HEX_COLOR_RE.test(value.trim());
+}
 
 function parsePaletteMode(raw: unknown): BrandPalette['light'] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;

@@ -6,7 +6,7 @@ import { useIdentityStore } from './identity-store';
 import { setClientLookup } from './client-registry';
 import { forgetLoginContacts, useContactStore } from './contact-store';
 import { useVacationStore } from './vacation-store';
-import { forgetLoginCalendars, subscriptionOwner, useCalendarStore } from './calendar-store';
+import { forgetLoginCalendars, readCalendarView, restoreCalendarViewSetAside, setCalendarViewAside, subscriptionOwner, useCalendarStore } from './calendar-store';
 import { forgetLoginTasks } from './task-store';
 import { useFilterStore } from './filter-store';
 import { useSettingsStore } from './settings-store';
@@ -17,6 +17,7 @@ import { debug } from '@/lib/debug';
 import { setServerAuthIssue } from '@/lib/server-auth-status';
 import { generateAccountId, MAX_ACCOUNT_SLOTS } from '@/lib/account-utils';
 import { replaceWindowLocation, getPathPrefix, getLocaleFromPath, apiFetch } from '@/lib/browser-navigation';
+import { loginHintFrom } from '@/lib/auth/login-hint';
 import { IS_DESKTOP_BUILD } from '@/lib/desktop/flag';
 import { getDesktopBridge } from '@/lib/desktop/bridge';
 import { clearDesktopCertificateChoices, clearDesktopCrashFiles, clearKeystoreGrants, noteDesktopCertificateAccount } from '@/lib/desktop/keystore-grants';
@@ -45,7 +46,7 @@ import { requestWindowSession, type SharedAccountSession } from '@/lib/popout/ch
 import { closePopoutWindow, isPopoutWindow, mainWindowStorage } from '@/lib/popout/window-role';
 import { noteCredentialsRejected, type ForcedSignOutKind } from '@/lib/offline/credentials-rejected';
 import { CREDENTIALS_REFUSED_CONFIRM_MS, markLoginRefused, wipeWorkWaiting } from '@/lib/devices/wipe-state';
-import { checkStoreOwner, markEvicted, readEvicted, useOfflineStore } from '@/lib/offline/state';
+import { checkStoreOwner, clearEvicted, dropEvictedOwner, markEvicted, readEvicted, useOfflineStore } from '@/lib/offline/state';
 import { toAsciiEmail } from '@/lib/idn';
 import { flushComposers } from '@/lib/compose-flush-registry';
 import { sortIdentities } from '@/lib/identity-order';
@@ -67,12 +68,20 @@ import {
   saveLiteBasicSession,
 } from '@/lib/auth/lite-tokens';
 import { clearLiteOAuthFlow, readLiteOAuthFlow } from '@/lib/auth/lite-oauth';
+import { consumeSignedOut, markSignedOut } from '@/lib/auto-sso-guards';
 
 /** config.json `oauthRevokeOnSignOut`: whether Lite revokes refresh tokens it lets go of. */
 const liteRevokesTokens = () => getCachedConfig()?.oauthRevokeOnSignOut !== false;
 
 /** Logins restored at once after the one on screen: enough to overlap round trips, few enough not to crowd the server. */
 const RESTORE_CONCURRENCY = 4;
+
+export type WebAppHandoffOutcome =
+  | { kind: 'ok' }
+  | { kind: 'wrong_code'; triesLeft: number }
+  | { kind: 'not_ready' }
+  | { kind: 'expired' }
+  | { kind: 'failed' };
 
 interface AuthState {
   isAuthenticated: boolean;
@@ -105,14 +114,14 @@ interface AuthState {
    */
   restoringAccounts: boolean;
 
-  login: (serverUrl: string, username: string, password: string, totp?: string, rememberMe?: boolean) => Promise<boolean>;
+  login: (serverUrl: string, username: string, password: string, totp?: string, rememberMe?: boolean, accountId?: string) => Promise<boolean>;
   /**
    * Sign in with an access token instead of a password (Bearer auth), for
    * servers that hand out API tokens, such as Fastmail. The token names no
    * account: the JMAP session says whose it is. It is never renewed; once
    * the server stops accepting it, the user signs in again.
    */
-  loginWithToken: (serverUrl: string, token: string, rememberMe?: boolean) => Promise<boolean>;
+  loginWithToken: (serverUrl: string, token: string, rememberMe?: boolean, accountId?: string) => Promise<boolean>;
   loginWithOAuth: (serverUrl: string, code: string, codeVerifier: string, redirectUri: string, serverId?: string, iss?: string) => Promise<boolean>;
   loginWithServerSso: (code: string, state: string, iss?: string) => Promise<boolean>;
   /**
@@ -120,6 +129,7 @@ interface AuthState {
    * verifier it kept. `blocked` is the device's own list of servers saying no.
    */
   loginWithDesktopHandoff: (code: string, verifier: string, options: { remember: boolean; rememberPassword: boolean; allowedServers: string[] | null; customServersAllowed: boolean }) => Promise<'ok' | 'blocked' | 'failed'>;
+  loginWithWebAppHandoff: (state: string, code: string, verifier: string) => Promise<WebAppHandoffOutcome>;
   loginDemo: () => Promise<boolean>;
   /**
    * Obtain a usable access token for `accountId`, or the active account.
@@ -197,10 +207,15 @@ const ERROR_PATTERNS: Array<{ key: string; matches: string[] }> = [
   { key: 'cors_blocked', matches: ['CORS_ERROR'] },
   { key: 'totp_required', matches: ['TOTP_REQUIRED'] },
   { key: 'token_exchange_failed', matches: ['TOKEN_EXCHANGE_FAILED'] },
+  { key: 'login_refused', matches: ['LOGIN_REFUSED'] },
+  { key: 'primary_sign_in_required', matches: ['PRIMARY_SIGN_IN_REQUIRED'] },
   { key: 'invalid_credentials', matches: ['Invalid username or password', '401', 'Unauthorized'] },
   { key: 'connection_failed', matches: ['network', 'Failed to fetch', 'NetworkError', 'ECONNREFUSED', 'Load failed', 'cancelled'] },
   { key: 'server_error', matches: ['500', '502', '503', '504', 'Internal Server Error', 'Service Unavailable'] },
 ];
+
+/** The server's answer to a password + code token login, which ends the sign-in (no Basic fallback). */
+class TokenLoginAnswer extends Error {}
 
 function classifyLoginError(error: unknown): string {
   if (!(error instanceof Error)) return 'generic';
@@ -234,18 +249,27 @@ async function precheckCredentials(
   // App-relative servers (the dev mock) never send a Basic challenge, and the
   // static Lite build has no backend to ask.
   if (IS_LITE || serverUrl.startsWith('/')) return false;
+  let needsPrimary = false;
   try {
     const res = await apiFetch('/api/auth/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ serverUrl, ...credentials }),
     });
-    if (!res.ok) return false;
-    const body = await res.json().catch(() => null);
-    return body?.result === 'unauthorized';
+    if (res.status === 403) {
+      // A server that is only an extra account, with no other sign-in here (#1687).
+      const refusal = await res.json().catch(() => null);
+      needsPrimary = refusal?.error === 'primary_sign_in_required';
+    }
+    if (!needsPrimary) {
+      if (!res.ok) return false;
+      const body = await res.json().catch(() => null);
+      return body?.result === 'unauthorized';
+    }
   } catch {
     return false;
   }
+  throw new Error('PRIMARY_SIGN_IN_REQUIRED');
 }
 
 // An auth/session endpoint answered with a server-side error (5xx) - an
@@ -398,6 +422,14 @@ function renewalSignal(outer: AbortSignal): { signal: AbortSignal; done: () => v
 }
 
 const TIMED_OUT = Symbol('timed out');
+// A sign-out may stop waiting, but a new sign-in must wait for its actual DELETEs.
+const credentialCleanups = new Map<number, Promise<string | null>>();
+
+async function waitForCredentialCleanup(slot: number): Promise<void> {
+  while (credentialCleanups.has(slot)) {
+    await credentialCleanups.get(slot);
+  }
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -801,9 +833,17 @@ async function clearClosingSlots(
   slots: ReadonlySet<number>,
   requests: () => Promise<string | null>,
 ): Promise<string | null> {
+  const previous = [...new Set([...slots].map((slot) => credentialCleanups.get(slot)).filter((work) => work !== undefined))];
+  const settled = settleSessionWrites(slots);
+  const currentCleanup = settled.then(requests);
+  const cleanup = Promise.all([...previous, currentCleanup]).then((answers) => answers[answers.length - 1]);
+  for (const slot of slots) credentialCleanups.set(slot, cleanup);
+  void cleanup.finally(() => {
+    for (const slot of slots) if (credentialCleanups.get(slot) === cleanup) credentialCleanups.delete(slot);
+  }).catch(() => {});
   try {
-    await settleSessionWrites(slots);
-    const result = await withTimeout(requests(), CREDENTIAL_CLEANUP_TIMEOUT_MS);
+    await settled;
+    const result = await withTimeout(currentCleanup, CREDENTIAL_CLEANUP_TIMEOUT_MS);
     if (result === TIMED_OUT) {
       console.warn('[auth] Sign-out cleanup is taking long; finishing it in the background');
       return null;
@@ -1012,13 +1052,35 @@ function bindClientStatusHandlers(
   });
 }
 
+/**
+ * Whether the browser-local default sender identity was chosen for the
+ * account `owns` picks. Identity ids repeat across accounts, so another
+ * account's "c" is any identity here (#1644). A value kept from before its
+ * account was recorded counts only while one login is in the browser.
+ */
+function localPreferredIdentityBelongsTo(owns: (account: Pick<AccountEntry, 'id' | 'username'>) => boolean): boolean {
+  const owner = useIdentityStore.getState().preferredPrimaryAccountId;
+  const accounts = useAccountStore.getState().accounts;
+  if (owner) {
+    const entry = accounts.find((a) => a.id === owner);
+    return owns(entry ?? { id: owner, username: '' });
+  }
+  return accounts.every(owns);
+}
+
 function loadIdentities(rawIdentities: Identity[], username: string): { identities: Identity[]; primaryIdentity: Identity | null } {
   // The synced per-account default sender identity (#507) is keyed by
   // AccountEntry.id and re-applied by applyPreferredIdentity() once
   // loadFromServer resolves (the accountId isn't known here). At load time we
   // only honour the browser-local fallback (identity-storage) so the ordering
-  // is stable before - or entirely without - settings sync.
-  const preferredPrimaryId = useIdentityStore.getState().preferredPrimaryId;
+  // is stable before - or entirely without - settings sync. It is honoured
+  // only for the account it was chosen for, and dropped for any other.
+  const login = username.trim().toLowerCase();
+  let preferredPrimaryId = useIdentityStore.getState().preferredPrimaryId;
+  if (preferredPrimaryId && !localPreferredIdentityBelongsTo((a) => a.username.trim().toLowerCase() === login)) {
+    preferredPrimaryId = null;
+    useIdentityStore.getState().setPreferredPrimary(null);
+  }
 
   const identities = sortIdentities(rawIdentities, username);
 
@@ -1083,7 +1145,9 @@ export function applyPreferredIdentity(accountId?: string | null): void {
   // it follows the user across devices.
   if (!preferred) {
     const legacy = idStore.preferredPrimaryId;
-    if (legacy) {
+    // Only the account the local value was chosen for: another account's
+    // id names some other identity here, often an alias (#1644).
+    if (legacy && localPreferredIdentityBelongsTo((a) => a.id === targetId)) {
       preferred = legacy;
       const current = useSettingsStore.getState().preferredIdentityIds;
       useSettingsStore.getState().updateSetting('preferredIdentityIds', { ...current, [targetId]: legacy }, { internal: true });
@@ -1091,7 +1155,7 @@ export function applyPreferredIdentity(accountId?: string | null): void {
   }
   if (!preferred) return;
 
-  idStore.setPreferredPrimary(preferred);
+  idStore.setPreferredPrimary(preferred, targetId);
   const ids = [...idStore.identities];
   const idx = ids.findIndex((i) => i.id === preferred);
   if (idx > 0) {
@@ -1100,6 +1164,19 @@ export function applyPreferredIdentity(accountId?: string | null): void {
     idStore.setIdentities(ids);
   }
   useAuthStore.setState({ identities: ids, primaryIdentity: ids[0] ?? null });
+  syncAccountEmail(targetId, ids[0]);
+}
+
+/**
+ * The account switcher and the sidebar header show the account's address,
+ * taken from its default identity at sign-in; it follows a new default
+ * (#1644).
+ */
+function syncAccountEmail(accountId: string, primary: Identity | null | undefined): void {
+  const email = primary?.email?.trim();
+  if (!email) return;
+  const entry = useAccountStore.getState().getAccountById(accountId);
+  if (entry && entry.email !== email) useAccountStore.getState().updateAccount(accountId, { email });
 }
 
 function getLocaleLoginPath(): string {
@@ -1174,7 +1251,10 @@ function navigateToLogin(): void {
 
   const loginPath = getLocaleLoginPath();
   if (window.location.pathname === loginPath) return;
-  replaceWindowLocation(loginPath);
+  // A link that names the account (?login_hint=) on any page keeps it on the
+  // way to the login page, which is where the hint is read (#1860).
+  const hint = loginHintFrom(new URLSearchParams(window.location.search).get('login_hint'));
+  replaceWindowLocation(hint ? `${loginPath}?login_hint=${encodeURIComponent(hint)}` : loginPath);
 }
 
 /** How long an expired session waits for the open composers to save. */
@@ -1217,35 +1297,14 @@ function markSessionExpired(): void {
   saveRedirectAfterLogin();
 }
 
-const SIGNED_OUT_KEY = 'signed_out';
-
-/**
- * True once after the user signed out on purpose. The login page then skips
- * automatic SSO: it would sign the user straight back in whenever the
- * provider's session outlived the sign-out (#905).
- */
-export function consumeSignedOut(): boolean {
-  try {
-    const signedOut = sessionStorage.getItem(SIGNED_OUT_KEY) === 'true';
-    sessionStorage.removeItem(SIGNED_OUT_KEY);
-    return signedOut;
-  } catch {
-    return false;
-  }
-}
+export { consumeSignedOut };
 
 /**
  * Leave the app after a full sign-out: through the identity provider's logout
  * when there is one to end, otherwise straight to the login page.
  */
 function finishSignOut(endSessionUrl: string | null, userInitiated: boolean): void {
-  if (userInitiated) {
-    try {
-      sessionStorage.setItem(SIGNED_OUT_KEY, 'true');
-    } catch {
-      /* noop */
-    }
-  }
+  if (userInitiated) markSignedOut();
   if (endSessionUrl) {
     // The desktop build signs in through the system browser, so the provider's
     // session lives there. The window itself goes straight to the login page.
@@ -1554,6 +1613,58 @@ export function classifySessionMatch(
   return 'reject';
 }
 
+const signInGenerations = new Map<string, number>();
+const targetGenerations = new WeakMap<AccountEntry, number>();
+let trackingSignInTargets = false;
+
+function trackSignInTarget(account: AccountEntry): void {
+  if (!trackingSignInTargets) {
+    useAccountStore.subscribe((state, previous) => {
+      for (const entry of previous.accounts) {
+        if (!state.accounts.some((current) => current.id === entry.id)) {
+          signInGenerations.set(entry.id, (signInGenerations.get(entry.id) ?? 0) + 1);
+        }
+      }
+    });
+    trackingSignInTargets = true;
+  }
+  targetGenerations.set(account, signInGenerations.get(account.id) ?? 0);
+}
+
+function signInTarget(serverUrl: string, accountId?: string | null): AccountEntry | undefined {
+  if (!accountId) return undefined;
+  const account = useAccountStore.getState().getAccountById(accountId);
+  if (!account?.awaitingSignIn || account.serverUrl !== serverUrl) throw new Error('Invalid username or password');
+  trackSignInTarget(account);
+  return account;
+}
+
+/** A targeted sign-in must not revive a removed entry or reveal another login's mail. */
+async function verifySignInTarget(client: JMAPClient, target: AccountEntry | undefined): Promise<void> {
+  if (!target) return;
+  const candidates = await connectedAccountCandidates(client, target.serverUrl);
+  const accepted = new Set([target.id, ...(target.serverIdentifiers ?? []), generateAccountId(target.email, target.serverUrl)]);
+  const current = useAccountStore.getState().getAccountById(target.id);
+  if (!current?.awaitingSignIn || current.cookieSlot !== target.cookieSlot || current.serverUrl !== target.serverUrl
+    || targetGenerations.get(target) !== (signInGenerations.get(target.id) ?? 0)
+    || !candidates.some((id) => accepted.has(id))) {
+    client.disconnect();
+    const owner = useAccountStore.getState().accounts.find((account) => account.cookieSlot === target.cookieSlot);
+    if (!owner || (owner.id === target.id && owner.awaitingSignIn)) {
+      await clearSlotCredentials(target.cookieSlot, true);
+    }
+    throw new Error('Invalid username or password');
+  }
+}
+
+function verifyAdoptedSignIn(accountId: string, client: JMAPClient, target: AccountEntry | undefined): void {
+  if (!useAccountStore.getState().getAccountById(accountId) || clients.get(accountId) !== client
+    || (target && targetGenerations.get(target) !== (signInGenerations.get(accountId) ?? 0))) {
+    client.disconnect();
+    throw new Error('Invalid username or password');
+  }
+}
+
 function clearRefreshTimer(accountId?: string): void {
   if (accountId) {
     const timer = refreshTimers.get(accountId);
@@ -1640,7 +1751,32 @@ async function startLocalCopyClient(accountId: string, serverUrl: string, userna
 // While device-only clients get replaced, restoring goes straight to the server.
 let skipLocalCopy = false;
 
-function performFullLogout(set: (state: Partial<AuthState>) => void, options: SignOutCleanupOptions = {}): void {
+/**
+ * Clear a failed session, retaining only its sign-in target. Its local data
+ * waits like any evicted account's (lib/offline/device-wipe.ts).
+ */
+async function requireAccountSignIn(accountId: string): Promise<void> {
+  const accountStore = useAccountStore.getState();
+  const account = accountStore.getAccountById(accountId);
+  if (!account) return;
+  clearRefreshTimer(accountId);
+  const client = clients.get(accountId);
+  if (client) forgetCalendarSubscriptions(client);
+  try { client?.disconnect(); } catch { /* finish cleanup even if disconnected */ }
+  clients.delete(accountId);
+  evictAccount(accountId);
+  forgetAccountRows(accountId, useAuthStore.getState().client);
+  accountStore.requireSignIn(accountId);
+  forgetPrincipals(accountId);
+  clearPluginStorageForAccount(accountId);
+  closingSlots.add(account.cookieSlot);
+  void clearSlotCredentials(account.cookieSlot, account.authMode === 'oauth');
+}
+
+function performFullLogout(set: (state: Partial<AuthState>) => void, options: SignOutCleanupOptions & { activeAccountId?: string | null } = {}): void {
+  // A session that ran out comes back with the next sign-in, mostly to the
+  // same account: its calendar view waits for it (#1790).
+  const keptCalendarView = options.keepLocalStore && options.activeAccountId ? readCalendarView(options.activeAccountId) : null;
   useSettingsStore.getState().disableSync();
   // With settings sync on, the local settings and templates are a copy of the
   // signed-out account's server file. Left in place, the next account to sign
@@ -1678,10 +1814,14 @@ function performFullLogout(set: (state: Partial<AuthState>) => void, options: Si
   // Remove persisted state AFTER the final set() so the persist middleware
   // doesn't re-write stale values.
   try { localStorage.removeItem('auth-storage'); } catch { /* noop */ }
-  try { localStorage.removeItem('account-registry'); } catch { /* noop */ }
+  useAccountStore.setState({ activeAccountId: null });
+  if (useAccountStore.getState().accounts.length === 0) {
+    try { localStorage.removeItem('account-registry'); } catch { /* noop */ }
+  }
   // A dropped account's data outlives anyone else's sign-out. The account that
   // signed out takes its own along when it leaves the registry.
   purgeSignedOutData({ keepLocalStore: options.keepLocalStore || Object.keys(readEvicted()).length > 0 });
+  if (keptCalendarView) setCalendarViewAside(keptCalendarView);
   // Other tabs still hold the accounts' mail in memory.
   broadcastSignOut();
 }
@@ -1695,6 +1835,7 @@ export const LOGOUT_HOOK_BUDGET_MS = 2000;
 
 function notifySignedIn(state: { activeAccountId: string | null; username: string | null }): void {
   if (!state.activeAccountId) return;
+  restoreCalendarViewSetAside(state.activeAccountId);
   // The organisation's maximum session length counts from a sign-in, never
   // from a restore, and from the server's time when it said.
   const slot = useAccountStore.getState().getAccountById(state.activeAccountId)?.cookieSlot;
@@ -1727,15 +1868,18 @@ async function adoptProviderSession(
   const typed = session.typedUsername ? toAsciiEmail(session.typedUsername) : '';
   const accountStore = useAccountStore.getState();
   let boundAccountId: string | undefined;
-  const client = JMAPClient.withBearer(ssoServerUrl, access_token, typed, () => get().refreshAccessToken({ accountId: boundAccountId }));
+  const target = signInTarget(ssoServerUrl, sessionStorage.getItem('oauth_reauthenticate_account'));
+  await waitForCredentialCleanup(slot);
+  const client = JMAPClient.withBearer(ssoServerUrl, access_token, typed, () => get().refreshAccessToken({ accountId: boundAccountId }), expires_in);
   await client.connect();
 
   const jmapUsername = client.getUsername();
+  await verifySignInTarget(client, target);
   const { identities, primaryIdentity } = loadIdentities(await client.getIdentities(), typed || jmapUsername);
   // For SSO/OIDC, the JMAP session account name may be the
   // preferred_username claim rather than the real email address.
   // Prefer the email from the primary identity when available.
-  const username = typed || primaryIdentity?.email || jmapUsername;
+  const username = target?.username || typed || primaryIdentity?.email || jmapUsername;
 
   const accountId = generateAccountId(username, ssoServerUrl);
   boundAccountId = accountId;
@@ -1750,6 +1894,7 @@ async function adoptProviderSession(
   initializeFeatureStores(client);
 
   await checkStoreOwner(accountId, client.getAccountId(), ssoServerUrl);
+  await verifySignInTarget(client, target);
   holdClient(accountId, client);
   bindClientStatusHandlers(client, set, get, accountId);
 
@@ -1777,6 +1922,7 @@ async function adoptProviderSession(
   accountStore.setActiveAccount(accountId);
 
   await syncStalwartAuthContext(ssoServerUrl, username, client.getAuthHeader(), slot);
+  verifyAdoptedSignIn(accountId, client, target);
   void syncAccountDisplayName(accountId, client, primaryIdentity?.name);
 
   set({
@@ -1863,7 +2009,7 @@ export const useAuthStore = create<AuthState>()(
       connectedAccountsRevision: 0,
       restoringAccounts: false,
 
-      login: async (serverUrl, typedUsername, password, totp, rememberMe) => {
+      login: async (serverUrl, typedUsername, password, totp, rememberMe, targetId) => {
         set({ isLoading: true, error: null, isRateLimited: false, rateLimitUntil: null });
         // The email store, at hand by the time the first mail requests go out
         // (below), so they're asked for in the same task as the rest.
@@ -1880,10 +2026,13 @@ export const useAuthStore = create<AuthState>()(
           // Resolve account/slot info up front so the TOTP exchange can target
           // the right per-account refresh-token cookie slot.
           const accountStore = useAccountStore.getState();
+          const target = signInTarget(serverUrl, targetId);
           const accountId = generateAccountId(username, serverUrl);
+          if (target && accountId !== target.id) throw new Error('Invalid username or password');
           const cookieSlot = accountStore.hasAccount(username, serverUrl)
             ? (accountStore.getAccountById(accountId)?.cookieSlot ?? accountStore.getNextCookieSlot())
             : accountStore.getNextCookieSlot();
+          await waitForCredentialCleanup(cookieSlot);
 
           let client: JMAPClient;
           let upgradedToOAuth = false;
@@ -1942,9 +2091,23 @@ export const useAuthStore = create<AuthState>()(
                 if (totp && errorBody?.error === 'token_exchange_failed') {
                   throw new Error('TOKEN_EXCHANGE_FAILED');
                 }
+                // For the same reason, only a server without that endpoint
+                // (404) gets the code over Basic. Any other answer is the
+                // server's verdict: a refused authorization request (OAuth
+                // client, redirect URI or scope) would otherwise end as "This
+                // code is wrong" for a right code (#1750).
+                if (totp && tokenRes.status !== 404) {
+                  debug.warn('auth', 'TOTP login refused by the server:', tokenRes.status, errorBody);
+                  throw new TokenLoginAnswer(
+                    errorBody?.error === 'invalid_credentials' ? 'Invalid username or password'
+                      : errorBody?.error === 'login_failed' ? 'LOGIN_REFUSED'
+                        : `Token login failed: ${tokenRes.status}`,
+                  );
+                }
                 debug.warn('auth', 'TOTP login exchange failed, trying legacy basic auth:', tokenRes.status, errorBody);
               }
             } catch (err) {
+              if (err instanceof TokenLoginAnswer) throw err;
               if (err instanceof Error && (err.message === 'TOTP_REQUIRED' || err.message === 'TOKEN_EXCHANGE_FAILED')) throw err;
               // Unreachable (a server without /api/auth rarely answers CORS).
               tokenLoginUnavailable = true;
@@ -1952,7 +2115,7 @@ export const useAuthStore = create<AuthState>()(
             }
 
             if (bearerToken) {
-              client = JMAPClient.withBearer(serverUrl, bearerToken, username, () => get().refreshAccessToken({ accountId }));
+              client = JMAPClient.withBearer(serverUrl, bearerToken, username, () => get().refreshAccessToken({ accountId }), oauthExpiresIn);
               await client.connect();
               oauthAccessToken = bearerToken;
               upgradedToOAuth = true;
@@ -1981,6 +2144,8 @@ export const useAuthStore = create<AuthState>()(
             client = new JMAPClient(serverUrl, username, password);
             await client.connect();
           }
+
+          await verifySignInTarget(client, target);
 
           // Snapshot/clear before kicking off any feature-store fetches so they
           // don't write into stores we're about to wipe.
@@ -2019,6 +2184,7 @@ export const useAuthStore = create<AuthState>()(
           const { identities, primaryIdentity } = loadIdentities(rawIdentities, username);
 
           await checkStoreOwner(accountId, client.getAccountId(), serverUrl);
+          await verifySignInTarget(client, target);
           // Store client in multi-account map
           holdClient(accountId, client);
           bindClientStatusHandlers(client, set, get, accountId);
@@ -2119,13 +2285,14 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      loginWithToken: async (serverUrl, typedToken, rememberMe) => {
+      loginWithToken: async (serverUrl, typedToken, rememberMe, targetId) => {
         set({ isLoading: true, error: null, isRateLimited: false, rateLimitUntil: null });
 
         // Pasted tokens often come with the scheme or surrounding whitespace.
         const token = typedToken.trim().replace(/^Bearer\s+/i, '');
 
         try {
+          const target = signInTarget(serverUrl, targetId);
           if (!token || /\s/.test(token) || await precheckCredentials(serverUrl, { token })) {
             throw new Error('INVALID_TOKEN');
           }
@@ -2141,12 +2308,14 @@ export const useAuthStore = create<AuthState>()(
             throw err;
           }
 
-          const username = client.getSessionUsername() || client.getUsername();
+          await verifySignInTarget(client, target);
+          const username = target?.username || client.getSessionUsername() || client.getUsername();
           if (!username) throw new Error('The server did not name the account');
 
           const accountStore = useAccountStore.getState();
           const accountId = generateAccountId(username, serverUrl);
           const cookieSlot = accountStore.getAccountById(accountId)?.cookieSlot ?? accountStore.getNextCookieSlot();
+          await waitForCredentialCleanup(cookieSlot);
 
           const prevAccountId = get().activeAccountId;
           if (prevAccountId && prevAccountId !== accountId) {
@@ -2167,6 +2336,7 @@ export const useAuthStore = create<AuthState>()(
           initializeFeatureStores(client);
 
           await checkStoreOwner(accountId, client.getAccountId(), serverUrl);
+          await verifySignInTarget(client, target);
           holdClient(accountId, client);
           bindClientStatusHandlers(client, set, get, accountId);
 
@@ -2334,15 +2504,17 @@ export const useAuthStore = create<AuthState>()(
           // Distinguishing rawSlot === null from a parsed 0 fixes that. The page
           // also writes oauth_cookie_slot before redirecting to the IdP.
           const accountStore = useAccountStore.getState();
+          const target = signInTarget(serverUrl, sessionStorage.getItem('oauth_reauthenticate_account'));
           const rawSlot = typeof window !== 'undefined'
             ? sessionStorage.getItem('oauth_cookie_slot')
             : null;
           const pendingSlot = rawSlot !== null ? parseInt(rawSlot, 10) : NaN;
-          const slot = !isNaN(pendingSlot) && pendingSlot >= 0 && pendingSlot < MAX_ACCOUNT_SLOTS
+          const slot = target?.cookieSlot ?? (!isNaN(pendingSlot) && pendingSlot >= 0 && pendingSlot < MAX_ACCOUNT_SLOTS
             ? pendingSlot
-            : accountStore.getNextCookieSlot();
+            : accountStore.getNextCookieSlot());
           // The login page parks "Remember me" here when the box is offered.
           const remember = typeof window === 'undefined' || sessionStorage.getItem('oauth_remember') !== 'false';
+          await waitForCredentialCleanup(slot);
 
           const tokenRes = await exchangeOAuthCode({ serverUrl, code, codeVerifier, redirectUri, slot, serverId, remember, iss });
 
@@ -2356,15 +2528,16 @@ export const useAuthStore = create<AuthState>()(
           // The account id comes from the session, so the refresh hook reads
           // it once it is known below.
           let boundAccountId: string | undefined;
-          const client = JMAPClient.withBearer(serverUrl, access_token, '', () => get().refreshAccessToken({ accountId: boundAccountId }));
+          const client = JMAPClient.withBearer(serverUrl, access_token, '', () => get().refreshAccessToken({ accountId: boundAccountId }), expires_in);
           await client.connect();
 
           const jmapUsername = client.getUsername();
+          await verifySignInTarget(client, target);
           const { identities, primaryIdentity } = loadIdentities(await client.getIdentities(), jmapUsername);
           // For OAuth/OIDC, the JMAP session account name may be the
           // preferred_username claim rather than the real email address.
           // Prefer the email from the primary identity when available.
-          const username = primaryIdentity?.email || jmapUsername;
+          const username = target?.username || primaryIdentity?.email || jmapUsername;
           if (IS_LITE) {
             nameLiteRefreshToken(slot, username);
             unnamedLiteSlot = null;
@@ -2386,6 +2559,7 @@ export const useAuthStore = create<AuthState>()(
           initializeFeatureStores(client);
 
           await checkStoreOwner(accountId, client.getAccountId(), serverUrl);
+          await verifySignInTarget(client, target);
           holdClient(accountId, client);
           bindClientStatusHandlers(client, set, get, accountId);
 
@@ -2422,6 +2596,7 @@ export const useAuthStore = create<AuthState>()(
           }
 
           await syncStalwartAuthContext(serverUrl, username, client.getAuthHeader(), slot);
+          verifyAdoptedSignIn(accountId, client, target);
           void syncAccountDisplayName(accountId, client, primaryIdentity?.name);
 
           set({
@@ -2484,6 +2659,8 @@ export const useAuthStore = create<AuthState>()(
             client: null,
           });
           return false;
+        } finally {
+          sessionStorage.removeItem('oauth_reauthenticate_account');
         }
       },
 
@@ -2497,7 +2674,11 @@ export const useAuthStore = create<AuthState>()(
           // route hardcoded slot 0, which broke "+ Add Account" by overwriting the
           // first account's refresh-token cookie.
           const accountStore = useAccountStore.getState();
-          const slot = accountStore.getNextCookieSlot();
+          const targetId = sessionStorage.getItem('oauth_reauthenticate_account');
+          const target = targetId ? accountStore.getAccountById(targetId) : undefined;
+          if (targetId && !target?.awaitingSignIn) throw new Error('Invalid username or password');
+          const slot = target?.cookieSlot ?? accountStore.getNextCookieSlot();
+          await waitForCredentialCleanup(slot);
 
           // SSO token exchange and config fetch are independent - fire both
           // up front and let them resolve in parallel.
@@ -2540,6 +2721,8 @@ export const useAuthStore = create<AuthState>()(
             client: null,
           });
           return false;
+        } finally {
+          sessionStorage.removeItem('oauth_reauthenticate_account');
         }
       },
 
@@ -2547,7 +2730,11 @@ export const useAuthStore = create<AuthState>()(
         if (IS_LITE) return 'failed';
         set({ isLoading: true, error: null, isRateLimited: false, rateLimitUntil: null });
         try {
-          const slot = useAccountStore.getState().getNextCookieSlot();
+          const targetId = sessionStorage.getItem('oauth_reauthenticate_account');
+          const target = targetId ? useAccountStore.getState().getAccountById(targetId) : undefined;
+          if (targetId && !target?.awaitingSignIn) throw new Error('Invalid username or password');
+          const slot = target?.cookieSlot ?? useAccountStore.getState().getNextCookieSlot();
+          await waitForCredentialCleanup(slot);
           const res = await apiFetch('/api/auth/desktop-handoff/redeem', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2561,7 +2748,7 @@ export const useAuthStore = create<AuthState>()(
           const parked = await res.json();
           if (parked.flow === 'password') {
             // A password the browser checked a moment ago, down the same path as a typed one.
-            return (await get().login(parked.server_url, parked.username, parked.password, undefined, rememberPassword)) ? 'ok' : 'failed';
+            return (await get().login(parked.server_url, parked.username, parked.password, undefined, rememberPassword, ...(targetId ? [targetId] as const : []))) ? 'ok' : 'failed';
           }
           await adoptProviderSession(set, get, {
             serverUrl: parked.server_url,
@@ -2583,6 +2770,59 @@ export const useAuthStore = create<AuthState>()(
             client: null,
           });
           return 'failed';
+        } finally {
+          sessionStorage.removeItem('oauth_reauthenticate_account');
+        }
+      },
+
+      loginWithWebAppHandoff: async (state, code, verifier) => {
+        if (IS_LITE) return { kind: 'failed' };
+        set({ isLoading: true, error: null, isRateLimited: false, rateLimitUntil: null });
+        try {
+          const targetId = sessionStorage.getItem('oauth_reauthenticate_account');
+          const target = targetId ? useAccountStore.getState().getAccountById(targetId) : undefined;
+          if (targetId && !target?.awaitingSignIn) throw new Error('Invalid username or password');
+          const slot = target?.cookieSlot ?? useAccountStore.getState().getNextCookieSlot();
+          if (slot >= MAX_ACCOUNT_SLOTS) {
+            set({ isLoading: false, error: null });
+            return { kind: 'failed' };
+          }
+          await waitForCredentialCleanup(slot);
+          const res = await apiFetch('/api/auth/handoff/web-app', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state, code, code_verifier: verifier, slot }),
+          }).then((answer) => noteSessionAnswer(answer, slot));
+          if (!res.ok) {
+            const refusal = (await res.json().catch(() => null)) as { error?: string; tries_left?: number } | null;
+            set({ isLoading: false, error: null });
+            if (refusal?.error === 'wrong_code' && typeof refusal.tries_left === 'number') return { kind: 'wrong_code', triesLeft: refusal.tries_left };
+            if (refusal?.error === 'not_ready') return { kind: 'not_ready' };
+            if (refusal?.error === 'invalid_code') return { kind: 'expired' };
+            return { kind: 'failed' };
+          }
+          const signedIn = await res.json();
+          await adoptProviderSession(set, get, {
+            serverUrl: signedIn.server_url,
+            accessToken: signedIn.access_token,
+            expiresIn: signedIn.expires_in,
+            remember: signedIn.remember,
+            slot,
+          });
+          return { kind: 'ok' };
+        } catch (error) {
+          debug.error('Web app hand-off login error:', error);
+          set({
+            isLoading: false,
+            error: error instanceof Error ? error.message : 'generic',
+            isAuthenticated: false,
+            isRateLimited: false,
+            rateLimitUntil: null,
+            client: null,
+          });
+          return { kind: 'failed' };
+        } finally {
+          sessionStorage.removeItem('oauth_reauthenticate_account');
         }
       },
 
@@ -2607,6 +2847,8 @@ export const useAuthStore = create<AuthState>()(
         }
 
         const account = accountId ? useAccountStore.getState().getAccountById(accountId) : null;
+        if (account?.awaitingSignIn) return null;
+        const accountGeneration = account ? signInGenerations.get(account.id) ?? 0 : 0;
         const slot = account?.cookieSlot ?? 0;
         // The account is being signed out: a renewal now would only undo that.
         if (closingSlots.has(slot)) return null;
@@ -2622,7 +2864,9 @@ export const useAuthStore = create<AuthState>()(
             // Possibly a long wait for another window's renewal. A slot closing
             // or an account gone by now says nothing about any session, and a
             // refusal mustn't sign out whichever account is active by now.
-            if (closingSlots.has(slot) || (account && !useAccountStore.getState().getAccountById(account.id))) return null;
+            const current = account ? useAccountStore.getState().getAccountById(account.id) : null;
+            if (closingSlots.has(slot) || (account && (!current || current.awaitingSignIn
+              || (signInGenerations.get(account.id) ?? 0) !== accountGeneration))) return null;
             const isActive = !accountId || accountId === get().activeAccountId;
 
             if (!res.ok) {
@@ -2634,13 +2878,18 @@ export const useAuthStore = create<AuthState>()(
                 resetRefreshBackoff(accountId ?? undefined);
                 const forced = await forcedSignOutOf(res);
                 // Only this login's refresh token was refused.
-                if (accountId && !isActive) {
+                if (accountId && accountId !== get().activeAccountId) {
                   if (forced) noteRefusedLogin(accountId, true, forced);
-                  get().removeAccount(accountId, 'evicted');
+                  // The worker may be waiting for this auth answer before it can close.
+                  void requireAccountSignIn(accountId).catch((error) => debug.error('Account cleanup failed:', error));
                   return null;
                 }
                 await saveDraftsBeforeExpiry(slot);
                 if (forced && accountId) noteRefusedLogin(accountId, true, forced);
+                if (accountId && accountId !== get().activeAccountId) {
+                  void requireAccountSignIn(accountId).catch((error) => debug.error('Account cleanup failed:', error));
+                  return null;
+                }
                 notifyParent('sso:session-expired');
                 markSessionExpired();
                 get().logout({ endProviderSession: false, keepLocalData: true });
@@ -2655,7 +2904,7 @@ export const useAuthStore = create<AuthState>()(
                 notifyParent('sso:session-expired');
                 markSessionExpired();
                 // removeAccount() on the active account would sign out as if the user asked to.
-                if (accountId && accountId !== get().activeAccountId) get().removeAccount(accountId, 'evicted');
+                if (accountId && accountId !== get().activeAccountId) void requireAccountSignIn(accountId);
                 else {
                   await saveDraftsBeforeExpiry(slot);
                   // An outage on our side says nothing against the mail on this device.
@@ -2677,7 +2926,7 @@ export const useAuthStore = create<AuthState>()(
             if (closingSlots.has(slot)) return null;
 
             const owner = (accountId ? clients.get(accountId) : undefined) ?? (isActive ? get().client : null);
-            owner?.updateAccessToken(access_token);
+            owner?.updateAccessToken(access_token, expires_in);
 
             if (account) {
               await syncStalwartAuthContext(
@@ -2756,7 +3005,8 @@ export const useAuthStore = create<AuthState>()(
         if (accountId) {
           clients.delete(accountId);
           evictAccount(accountId);
-          accountStore.removeAccount(accountId, keepLocalData ? 'evicted' : 'explicit');
+          if (keepLocalData && !wasDemoMode) accountStore.requireSignIn(accountId);
+          else accountStore.removeAccount(accountId);
           forgetPrincipals(accountId);
           if (!wasDemoMode) clearPluginStorageForAccount(accountId);
         }
@@ -2776,7 +3026,9 @@ export const useAuthStore = create<AuthState>()(
         // Prefer an account that is signed in here: one restored from the
         // account list backup (or otherwise not connected) has no client, and
         // picking it signs out every account left.
-        const remainingAccounts = useAccountStore.getState().accounts.filter((account) => !accountRefusedByDesktopPolicy(account));
+        const remainingAccounts = useAccountStore.getState().accounts.filter(
+          (account) => account.id !== accountId && !account.awaitingSignIn && !accountRefusedByDesktopPolicy(account),
+        );
         const nextAccount = wasDemoMode
           ? undefined
           : remainingAccounts.find((a) => clients.has(a.id)) ?? remainingAccounts[0];
@@ -2855,7 +3107,7 @@ export const useAuthStore = create<AuthState>()(
             evictAccount(remaining.id);
             // Dropped by this sign-out, not signed out by anyone: their unsent
             // mail never passed a question, so it waits for their next sign-in.
-            accountStore.removeAccount(remaining.id, 'evicted');
+            accountStore.requireSignIn(remaining.id);
           }
           clearDesktopCertificateChoices({ last: true });
         }
@@ -2870,7 +3122,7 @@ export const useAuthStore = create<AuthState>()(
           ...droppedAccounts.map((dropped) => clearSlotCredentials(dropped.cookieSlot ?? 0, dropped.authMode === 'oauth')),
         ]);
 
-        performFullLogout(set, { keepLocalStore: keepLocalData });
+        performFullLogout(set, { keepLocalStore: keepLocalData, activeAccountId: accountId });
 
         notifyParent('sso:logout');
 
@@ -2954,12 +3206,13 @@ export const useAuthStore = create<AuthState>()(
         // Credentials are cleared before the page state - see logout().
         const endSessionUrl = await cleanup;
 
-        performFullLogout(set, { keepLocalStore: keepLocalData });
-
+        const signedOutActiveId = get().activeAccountId;
         // Clear all accounts from registry
         for (const account of allAccounts) {
-          accountStore.removeAccount(account.id, keepLocalData ? 'evicted' : 'explicit');
+          if (keepLocalData && account.serverUrl !== DEMO_SERVER_URL) accountStore.requireSignIn(account.id);
+          else accountStore.removeAccount(account.id, keepLocalData ? 'evicted' : 'explicit');
         }
+        performFullLogout(set, { keepLocalStore: keepLocalData, activeAccountId: signedOutActiveId });
 
         clearKeystoreGrants();
         clearDesktopCertificateChoices({ last: true });
@@ -2985,7 +3238,7 @@ export const useAuthStore = create<AuthState>()(
         // Restored from the account list backup and never signed in here:
         // there is no session to resume, so ask for the password instead.
         if (targetAccount.awaitingSignIn && !clients.has(accountId)) {
-          replaceWindowLocation(`${getLocaleLoginPath()}?mode=add-account&username=${encodeURIComponent(targetAccount.username)}`);
+          replaceWindowLocation(`${getLocaleLoginPath()}?mode=add-account&account=${encodeURIComponent(accountId)}`);
           return;
         }
 
@@ -2999,6 +3252,8 @@ export const useAuthStore = create<AuthState>()(
         let targetClient = clients.get(accountId);
         const wasConnected = !!targetClient;
         let targetRestoreRateLimited = false;
+        // An outage (5xx, 429, no network) says nothing against the sign-in.
+        let targetRestoreTransient = false;
         let targetForced: ForcedSignOutKind | null = null;
 
         if (!targetClient) {
@@ -3017,9 +3272,10 @@ export const useAuthStore = create<AuthState>()(
             if (targetAccount.authMode === 'oauth') {
               const res = await fetchSlotAccessToken(targetAccount.cookieSlot, { remember: targetAccount.rememberMe });
               if (!res.ok && res.status === 401) targetForced = await forcedSignOutOf(res);
+              if (res.status >= 500 || res.status === 429) throw new TransientAuthError('Token refresh failed', res.status);
               if (res.ok) {
                 const { access_token, expires_in } = await res.json();
-                targetClient = JMAPClient.withBearer(targetAccount.serverUrl, access_token, targetAccount.username, () => get().refreshAccessToken({ accountId }));
+                targetClient = JMAPClient.withBearer(targetAccount.serverUrl, access_token, targetAccount.username, () => get().refreshAccessToken({ accountId }), expires_in);
                 bindClientStatusHandlers(targetClient, set, get, accountId);
                 await targetClient.connect();
                 holdClient(accountId, targetClient);
@@ -3034,6 +3290,7 @@ export const useAuthStore = create<AuthState>()(
             } else if (targetAccount.rememberMe || await keepsUntickedSignIn()) {
               const res = await fetchSlotSession(targetAccount.cookieSlot);
               if (!res.ok && res.status === 401) targetForced = await forcedSignOutOf(res);
+              if (res.status >= 500 || res.status === 429) throw new TransientAuthError('Session restore failed', res.status);
               if (res.ok) {
                 const session: RememberedSession = await res.json();
                 targetClient = clientForSession(session);
@@ -3047,6 +3304,8 @@ export const useAuthStore = create<AuthState>()(
             debug.error(`Failed to restore client for ${accountId}:`, err);
             if (isRateLimitError(err)) {
               targetRestoreRateLimited = true;
+            } else if (isTransientAuthError(err)) {
+              targetRestoreTransient = true;
             }
           }
         }
@@ -3056,7 +3315,7 @@ export const useAuthStore = create<AuthState>()(
         if (superseded()) return;
 
         if (!targetClient) {
-          if (targetRestoreRateLimited) {
+          if (targetRestoreRateLimited || targetRestoreTransient) {
             if (state.activeAccountId && state.activeAccountId !== accountId) {
               const prevClient = clients.get(state.activeAccountId);
               const prevAccount = accountStore.getAccountById(state.activeAccountId);
@@ -3088,9 +3347,8 @@ export const useAuthStore = create<AuthState>()(
           if (targetForced) noteRefusedLogin(accountId, true, targetForced);
           else if (refusedAtConnect.has(accountId)) noteRefusedLogin(accountId, false);
           refusedAtConnect.delete(accountId);
-          evictAccount(accountId);
-          accountStore.removeAccount(accountId, 'evicted');
-          void clearSlotCredentials(targetAccount.cookieSlot, targetAccount.authMode === 'oauth');
+          await requireAccountSignIn(accountId);
+          if (superseded()) return;
 
           // Restore the previous account if still available
           if (state.activeAccountId && state.activeAccountId !== accountId) {
@@ -3317,6 +3575,7 @@ export const useAuthStore = create<AuthState>()(
           // browser) ends them on purpose, so it is not reported as an
           // expired session.
           let forgottenAccounts = 0;
+          let expiredDuringRestore = false;
           const forgetAccount = (account: (typeof accounts)[number]) => {
             forgottenAccounts += 1;
             evictAccount(account.id);
@@ -3353,7 +3612,7 @@ export const useAuthStore = create<AuthState>()(
                 const res = await fetchSlotAccessToken(account.cookieSlot, { remember: account.rememberMe });
                 if (res.ok) {
                   const { access_token, expires_in } = await res.json();
-                  const client = JMAPClient.withBearer(account.serverUrl, access_token, account.username, () => get().refreshAccessToken({ accountId: account.id }));
+                  const client = JMAPClient.withBearer(account.serverUrl, access_token, account.username, () => get().refreshAccessToken({ accountId: account.id }), expires_in);
                   bindClientStatusHandlers(client, set, get, account.id);
                   const contextSync = syncStalwartAuthContext(account.serverUrl, account.username, client.getAuthHeader(), account.cookieSlot);
                   await client.connect();
@@ -3435,9 +3694,8 @@ export const useAuthStore = create<AuthState>()(
               if (forced) noteRefusedLogin(account.id, true, forced);
               else if (refusedAtConnect.has(account.id)) noteRefusedLogin(account.id, false);
               refusedAtConnect.delete(account.id);
-              evictAccount(account.id);
-              accountStore.removeAccount(account.id, 'evicted');
-              void clearSlotCredentials(account.cookieSlot, account.authMode === 'oauth');
+              expiredDuringRestore = true;
+              await requireAccountSignIn(account.id);
             }
           };
 
@@ -3470,7 +3728,8 @@ export const useAuthStore = create<AuthState>()(
             await restoreAccount(entry);
             const real = clients.get(entry.id);
             if (!real) {
-              if (useAccountStore.getState().getAccountById(entry.id)) {
+              const retained = useAccountStore.getState().getAccountById(entry.id);
+              if (retained && !retained.awaitingSignIn) {
                 holdClient(entry.id, local);
                 // A 5xx or a rate limit, with the server up otherwise. The app stays
                 // on the local copy, and says so, and leaves it when the server answers.
@@ -3479,6 +3738,9 @@ export const useAuthStore = create<AuthState>()(
               }
               if (get().activeAccountId !== entry.id) return;
               // Refused, and evicted by the restore. Whoever is left, or the login page.
+              local.disconnect();
+              clearAllStores();
+              markSessionExpired();
               set({ client: null, isAuthenticated: false, activeAccountId: null });
               if (useAccountStore.getState().accounts.length > 0) await get().checkAuth();
               else markSessionExpired();
@@ -3620,7 +3882,7 @@ export const useAuthStore = create<AuthState>()(
           }
 
           if (forgottenAccounts === accounts.length) saveRedirectAfterLogin();
-          else markSessionExpired();
+          else if (expiredDuringRestore) markSessionExpired();
           set({
             isAuthenticated: false,
             isLoading: false,
@@ -3816,11 +4078,16 @@ export const useAuthStore = create<AuthState>()(
         const accountStore = useAccountStore.getState();
         const account = accountStore.getAccountById(accountId);
         if (!account || account.authMode !== 'basic' || clients.has(accountId)) return false;
+        trackSignInTarget(account);
         const { serverUrl, username, cookieSlot } = account;
+        await waitForCredentialCleanup(cookieSlot);
         if (await precheckCredentials(serverUrl, { username, password })) return false;
         const client = new JMAPClient(serverUrl, username, password);
         try {
           await client.connect();
+          await verifySignInTarget(client, account);
+          await checkStoreOwner(accountId, client.getAccountId(), serverUrl);
+          await verifySignInTarget(client, account);
         } catch (err) {
           debug.error(`Failed to sign in to restored account ${accountId}:`, err);
           client.disconnect();
@@ -3833,6 +4100,13 @@ export const useAuthStore = create<AuthState>()(
           rememberMe || IS_LITE || keepsUntickedSignInNow() ? persistSession(cookieSlot, { serverUrl, username, password }, rememberMe) : null,
           syncStalwartAuthContext(serverUrl, username, client.getAuthHeader(), cookieSlot),
         ]);
+        if (!useAccountStore.getState().getAccountById(accountId)?.awaitingSignIn
+          || targetGenerations.get(account) !== (signInGenerations.get(accountId) ?? 0)) {
+          client.disconnect();
+          return false;
+        }
+        clearEvicted(accountId);
+        dropEvictedOwner(accountId);
         holdClient(accountId, client);
         bindClientStatusHandlers(client, set, get, accountId);
         accountStore.updateAccount(accountId, {
@@ -3853,6 +4127,7 @@ export const useAuthStore = create<AuthState>()(
         const { activeAccountId, client } = get();
         if (activeAccountId && client) {
           void syncAccountDisplayName(activeAccountId, client, primaryIdentity?.name);
+          syncAccountEmail(activeAccountId, primaryIdentity);
         }
       },
 
@@ -3885,9 +4160,9 @@ export const useAuthStore = create<AuthState>()(
             const res = await fetchSlotAccessToken(account.cookieSlot, { remember: account.rememberMe });
             if (res.status >= 500) throw new TransientAuthError('Token refresh failed', res.status);
             if (!res.ok) return null;
-            const { access_token } = await res.json();
+            const { access_token, expires_in } = await res.json();
             await syncStalwartAuthContext(account.serverUrl, account.username, `Bearer ${access_token}`, account.cookieSlot);
-            return JMAPClient.withBearer(account.serverUrl, access_token, account.username, () => get().refreshAccessToken({ accountId: account.id }));
+            return JMAPClient.withBearer(account.serverUrl, access_token, account.username, () => get().refreshAccessToken({ accountId: account.id }), expires_in);
           }
           if (!account.rememberMe && !IS_LITE && !(await keepsUntickedSignIn())) return null;
           const res = await fetchSlotSession(account.cookieSlot);

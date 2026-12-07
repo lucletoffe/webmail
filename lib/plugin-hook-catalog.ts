@@ -85,6 +85,7 @@ export const HOOK_CATALOG = {
   onBeforeForward: H('mail-read', 'intercept', 'email:read', 'ReplyContext', 'when Forward is chosen, before the composer opens'),
   onBeforeExternalLink: H('mail-read', 'intercept', 'links:check', 'ExternalLinkContext', 'when a link is opened (mail, reader view, events, contacts, notifications, the unsubscribe link, links other plugins open); return false to stop it or { href } to change it'),
   onAvatarResolve: H('mail-read', 'transform', 'email:read', 'string | null (avatar URL), { email, name }', 'when a sender avatar is needed'),
+  onSenderResolve: H('mail-read', 'transform', 'email:render-takeover', '{ name, email } | null (the sender to show), { email: EmailSummary }', 'when the sender of a message is shown in the message list or the reader; the answer is shown in place of From, for display only (replies, contacts and the sender check keep From)'),
 
   // ─── Mail: composing ───────────────────────────────────────
   onBeforeCompose: H('mail-compose', 'intercept', 'email:send', 'ComposeOptions', 'before the composer opens; return false to stop it or a ComposeOptions to prefill it'),
@@ -249,6 +250,7 @@ export const HOOK_CATALOG = {
   onIdentityDelete: H('identities', 'observer', 'identity:read', '{ identityId }', 'after an identity was deleted'),
   onIdentitySelect: H('identities', 'observer', 'identity:read', 'IdentityView', 'when another From identity is chosen in the composer'),
   onSignatureRender: H('identities', 'transform', 'identity:read', '{ html, text }, { identityId }', 'when a signature is inserted into the composer'),
+  onSelectReplyIdentity: H('identities', 'transform', 'email:send', 'ReplyIdentityContext', 'when a reply, reply-all, forward or quick reply picks its From identity; return the id of one of the listed identities to send from it, or nothing to keep Bulwark\'s pick. A From the user picked by hand wins'),
 
   // ─── Filters ───────────────────────────────────────────────
   onFiltersLoaded: H('filters', 'observer', 'filters:read', 'FilterRuleView[]', 'after filter rules were loaded'),

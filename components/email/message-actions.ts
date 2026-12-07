@@ -37,6 +37,7 @@ import {
   Copy,
   Search,
   Pencil,
+  FilePen,
   Filter,
   Download,
   Save,
@@ -45,7 +46,11 @@ import {
   Fish,
   Undo,
   Inbox,
+  CalendarPlus,
+  BookmarkPlus,
 } from "@/components/icons";
+import { useCreateEventFromMail } from "./use-create-event-from-mail";
+import { useSaveAsTemplate } from "./use-save-as-template";
 
 type Icon = ComponentType<{ className?: string }>;
 
@@ -57,14 +62,18 @@ export type MessageActionKey =
   | "cancel_and_edit"
   | "cancel_send"
   | "edit_draft"
+  | "edit_as_new"
   | "reply"
   | "reply_all"
   | "forward"
   | "forward_as_attachment"
   | "copy_message_link"
   | "copy_conversation_link"
+  | "create_event"
+  | "save_as_template"
   | "archive"
   | "delete"
+  | "delete_conversation"
   | "read"
   | "remove_from_folder"
   | "star"
@@ -106,6 +115,11 @@ export type MessageActionEntry =
 
 export interface MessageActionOptions {
   email: Email;
+  /**
+   * Whether the row counts as unread, when that isn't the message's own state:
+   * a conversation row is unread while any of its messages is.
+   */
+  unread?: boolean;
   currentMailboxRole?: string;
   /** Folders to move to exist and the host can move. */
   canMove?: boolean;
@@ -113,7 +127,7 @@ export interface MessageActionOptions {
   moveUnavailableHint?: string;
   /** The message is also in another folder and the list shows one folder. */
   canRemoveFromFolder?: boolean;
-  /** Another connected account can take a copy. */
+  /** A copy can go somewhere: a folder of the message's own login (#1888) or another connected account. */
   canCopyToAccount?: boolean;
   /** Offer the Rules submenu (the host decides whether it can show it). */
   rules?: boolean;
@@ -122,8 +136,12 @@ export interface MessageActionOptions {
   onForward?: () => void;
   onForwardAsAttachment?: () => void;
   onEditDraft?: () => void;
+  /** In Sent: a new message filled in as this one went out (#1781). */
+  onEditAsNew?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
+  /** The reader: every message of the open conversation the list holds, as its row would (#1885). */
+  onDeleteConversation?: () => void;
   onMarkAsRead?: (read: boolean) => void;
   onToggleStar?: () => void;
   onTogglePinned?: () => void;
@@ -182,6 +200,8 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
   const tActions = useTranslations("reader_actions");
   const tP3 = useTranslations("mail_p3_actions");
   const tSave = useTranslations("desktopSaveOpen");
+  const tEventFromMail = useTranslations("event_from_mail");
+  const tComposer = useTranslations("email_composer");
   const copyLink = useCopyLink();
   const archiveEnabled = useArchiveActionEnabled();
   const mountainView = useSettingsStore((state) => state.interfaceLayout === "mountain-view");
@@ -189,8 +209,10 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
   // Report phishing (enterprise pack): while the admin set an address for
   // the message's account. It sends mail, so it opens a confirm first.
   const phishing = usePhishingReport([email], o.currentMailboxRole);
+  const createEventFromMail = useCreateEventFromMail();
+  const saveAsTemplate = useSaveAsTemplate(o.email);
 
-  const isUnread = !email.keywords?.$seen;
+  const isUnread = o.unread ?? !email.keywords?.$seen;
   const isStarred = !!email.keywords?.$flagged;
   const isPinned = email.keywords?.["$pinned"] === true;
   const isDraft = email.keywords?.["$draft"] === true;
@@ -248,6 +270,10 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
       item("forward_as_attachment", Paperclip, tViewer("forward_as_attachment"), o.onForwardAsAttachment, {
         disabled: !o.onForwardAsAttachment || !email.blobId,
       }),
+      // Sent mail: send it again, changed (#1781).
+      ...(o.onEditAsNew && o.currentMailboxRole === "sent" && !isDraft
+        ? [item("edit_as_new", FilePen, t("edit_as_new"), o.onEditAsNew, { testId: "ctx-edit-as-new" })]
+        : []),
       SEPARATOR,
     ];
     // Permalinks (#733). The conversation entry only when the message
@@ -262,6 +288,14 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
           })]
         : []),
     ];
+    // A new event in the calendar, filled in from the message (#1579).
+    const createEvent = createEventFromMail && !isDraft
+      ? [item("create_event", CalendarPlus, tEventFromMail("menu"), () => createEventFromMail(email), { testId: "ctx-create-event" })]
+      : [];
+    // Its subject and body as one of the user's templates, as from the composer.
+    const template = saveAsTemplate
+      ? [item("save_as_template", BookmarkPlus, tComposer("save_as_template"), () => saveAsTemplate(email), { testId: "ctx-save-as-template" })]
+      : [];
     // In Trash the first thing after answering: getting it back.
     const restore = o.onRestore && o.currentMailboxRole === "trash"
       ? [item("restore", Undo, tRecover("restore"), o.onRestore, { testId: "ctx-restore" }), SEPARATOR]
@@ -271,6 +305,13 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
       ? [item("archive", Inbox, tP3("move_to_inbox"), o.onMoveToInbox, { testId: "ctx-move-to-inbox" })]
       : archiveEnabled ? [item("archive", Archive, t("archive"), o.onArchive)] : [];
     const del = item("delete", Trash2, deleteForever ? tActions("delete_forever") : t("delete"), o.onDelete, { destructive: !mountainView, testId: "ctx-delete" });
+    // Right under Delete: the whole conversation, where the host offers it.
+    const delConversation = o.onDeleteConversation
+      ? [item("delete_conversation", Trash2, deleteForever ? t("delete_conversation_forever") : t("delete_conversation"), o.onDeleteConversation, {
+          destructive: !mountainView,
+          testId: "ctx-delete-conversation",
+        })]
+      : [];
     const read = item("read", isUnread ? MailOpen : Mail, isUnread ? t("mark_read") : t("mark_unread"), () => o.onMarkAsRead?.(isUnread), {
       disabled: false,
       testId: isUnread ? "ctx-mark-read" : "ctx-mark-unread",
@@ -286,7 +327,7 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
         : []),
     ];
     const copy: MessageActionEntry[] = o.canCopyToAccount
-      ? [{ kind: "submenu", key: "copy_to_account", icon: Copy, label: t("copy_to_account"), testId: "ctx-copy-to" }]
+      ? [{ kind: "submenu", key: "copy_to_account", icon: Copy, label: t("copy_to"), testId: "ctx-copy-to" }]
       : [];
     const rules: MessageActionEntry[] = o.rules !== false
       ? [{ kind: "submenu", key: "rules", icon: Filter, label: t("rules.title"), testId: "ctx-rules" }]
@@ -326,17 +367,17 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
     // open and link; how it shows; save, print, source.
     list = mountainView
       ? [
-          ...draft, ...replies, ...restore, ...archive, del, read, SEPARATOR,
+          ...draft, ...replies, ...restore, ...archive, del, ...delConversation, read, SEPARATOR,
           ...move, tag, ...rules, ...copy, SEPARATOR,
           star, ...pin, ...spam, ...reportPhishing, ...find, SEPARATOR,
-          ...links, SEPARATOR, ...views, SEPARATOR, ...openWindow, ...file,
+          ...createEvent, ...template, ...links, SEPARATOR, ...views, SEPARATOR, ...openWindow, ...file,
         ]
       : [
-          ...draft, ...replies, ...restore, ...archive, del, SEPARATOR,
+          ...draft, ...replies, ...restore, ...archive, del, ...delConversation, SEPARATOR,
           ...move, ...copy, ...rules, SEPARATOR,
           read, star, ...pin, tag, SEPARATOR,
-          ...spam, ...reportPhishing, SEPARATOR,
-          ...openWindow, ...links, SEPARATOR,
+          ...spam, ...reportPhishing, ...find, SEPARATOR,
+          ...openWindow, ...createEvent, ...template, ...links, SEPARATOR,
           ...views, SEPARATOR,
           ...file,
         ];
@@ -346,7 +387,9 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
     const omit = o.omit;
     list = list.filter((entry) => entry.kind === "separator" || !omit.has(entry.key));
   }
-  if (o.extras && o.extras.length > 0) list = [...list, SEPARATOR, ...o.extras];
+  // The host's entries leave out what its toolbar already shows, like the message's own.
+  const extras = (o.extras ?? []).filter((entry) => entry.kind === "separator" || !o.omit?.has(entry.key));
+  if (extras.length > 0) list = [...list, SEPARATOR, ...extras];
   return tidySeparators(list);
 }
 
@@ -358,11 +401,14 @@ export function useMessageActionList(o: MessageActionOptions): MessageActionEntr
  */
 export const ROW_MENU_KEYS: ReadonlySet<MessageActionKey> = new Set<MessageActionKey>([
   "reschedule", "cancel_and_edit", "cancel_send", "edit_draft",
-  "reply", "reply_all", "forward",
+  "reply", "reply_all", "forward", "edit_as_new",
   "restore", "archive", "delete", "move",
   "read", "star", "tag",
   "spam",
   "open_window",
+  // Team mailboxes (components/team-mailboxes): one click from the menu.
+  "extra:team_note",
+  "extra:team_assign_me", "extra:team_assign_to", "extra:team_unassign", "extra:team_done", "extra:team_reopen",
 ]);
 
 /**
@@ -372,6 +418,7 @@ export const ROW_MENU_KEYS: ReadonlySet<MessageActionKey> = new Set<MessageActio
  */
 const MORE_GROUPS: MessageActionKey[][] = [
   ["forward_as_attachment"],
+  ["create_event", "save_as_template"],
   ["copy_message_link", "copy_conversation_link"],
   ["copy_to_account", "rules", "remove_from_folder", "pin", "report_phishing", "find_from_sender"],
   ["export", "print", "view_source"],
@@ -491,7 +538,7 @@ export function useSelectionActionList(o: SelectionActionOptions): { top: Messag
     : [...restore, ...archive, del, SEPARATOR, ...move, SEPARATOR, ...read, ...star, ...tag, SEPARATOR, ...spam]);
 
   const copy: MessageActionEntry[] = o.canCopyToAccount
-    ? [{ kind: "submenu", key: "copy_to_account", icon: Copy, label: t("copy_to_account"), testId: "ctx-copy-to" }]
+    ? [{ kind: "submenu", key: "copy_to_account", icon: Copy, label: t("copy_to"), testId: "ctx-copy-to" }]
     : [];
   const more = tidySeparators([
     item("forward_as_attachment", Paperclip, t("forward_as_attachments"), o.onForwardAsAttachment, { testId: "ctx-batch-forward-as-attachment" }),

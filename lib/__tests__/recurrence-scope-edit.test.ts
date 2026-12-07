@@ -5,6 +5,7 @@ import {
   followingSeriesData,
   saveOccurrenceEdit,
   seriesUpdatesFromOccurrence,
+  whenAfterMove,
   type EventEditorState,
   type OccurrenceEditActions,
 } from '@/lib/recurrence-scope-edit';
@@ -126,6 +127,19 @@ describe.each(occurrences)('changing every occurrence from one of them on Stalwa
     for (const key of ['start', 'duration', 'timeZone', 'showWithoutTime', 'recurrenceId', 'participants', 'organizerCalendarAddress']) {
       expect(updates).not.toHaveProperty(key);
     }
+  });
+
+  // #1753: made optional in the editor, the attendee is optional in every occurrence.
+  it('makes an attendee optional in the series, keeping the answers', () => {
+    const occurrence = make();
+    const updates = seriesUpdatesFromOccurrence(
+      occurrence, series(version), editorUpdates(occurrence),
+      editorOn(occurrence, { attendees: [{ name: '', email: ATTENDEE, optional: true }] }), context,
+    );
+
+    const b = Object.values(updates.participants ?? {}).find((p) => p.calendarAddress === `mailto:${ATTENDEE}`);
+    expect(b?.roles).toEqual({ attendee: true, optional: true });
+    expect(statusOf(updates.participants, ATTENDEE)).toBe('accepted');
   });
 
   it('moves the series from its own start by as much as the occurrence moved, and asks again', () => {
@@ -923,6 +937,42 @@ function actions(master: CalendarEvent | null) {
   } satisfies OccurrenceEditActions;
 }
 
+// 19 October dragged from 10:00 to 12:00 in the grid: the drag writes only
+// the new start, and the occurrence still carries the instants of 10:00.
+describe.each(occurrences)('an occurrence dragged to another time on Stalwart %s', (_label, version, make) => {
+  const dragged = { start: '2026-10-19T12:00:00' } as Partial<CalendarEvent>;
+
+  it('starts the rest of the series at the new time with "This and all following"', async () => {
+    const occurrence = make();
+    const deps = actions(series(version));
+
+    await saveOccurrenceEdit('this_and_future', {
+      event: occurrence, updates: dragged, sendScheduling: false, userEmails: [ORGANIZER],
+      editor: { initialAttendees: [], attendees: [], when: whenAfterMove(occurrence, dragged), ruleChanged: false },
+    }, deps);
+
+    expect(deps.createEvent.mock.calls[0][1].start).toBe('2026-10-19T12:00:00');
+  });
+
+  it('moves every occurrence with "All events"', async () => {
+    const occurrence = make();
+    const deps = actions(series(version));
+
+    await saveOccurrenceEdit('all', {
+      event: occurrence, updates: dragged, sendScheduling: false, userEmails: [ORGANIZER],
+      editor: { initialAttendees: [], attendees: [], when: whenAfterMove(occurrence, dragged), ruleChanged: false },
+    }, deps);
+
+    expect(deps.updateEvent.mock.calls[0][2]).toMatchObject({ start: '2026-10-05T12:00:00' });
+  });
+
+  it('keeps the new length of a resize', () => {
+    const occurrence = make();
+    const when = whenAfterMove(occurrence, { duration: 'PT2H' });
+    expect(when.end.getTime() - when.start.getTime()).toBe(2 * 3_600_000);
+  });
+});
+
 describe('saveOccurrenceEdit for every occurrence', () => {
 
   it('writes the series\' own change to its base event on Stalwart 1.0', async () => {
@@ -958,6 +1008,40 @@ describe('saveOccurrenceEdit for every occurrence', () => {
 
     expect(saved).toBe(false);
     expect(deps.updateEvent).not.toHaveBeenCalled();
+  });
+});
+
+// Privacy is the series' own: Stalwart 1.0 refuses one occurrence whose
+// privacy differs from its series', so "This occurrence" with a new
+// visibility failed to save.
+describe('saveOccurrenceEdit with a new privacy for one occurrence', () => {
+  it('gives the series the privacy before writing the occurrence', async () => {
+    const occurrence = serverOccurrence('1.0');
+    const deps = actions(series('1.0'));
+
+    const saved = await saveOccurrenceEdit('this', {
+      event: occurrence, updates: { title: 'Planning', privacy: 'private' }, editor: editorOn(occurrence),
+      sendScheduling: true, userEmails: [ORGANIZER],
+    }, deps);
+
+    expect(saved).toBe(true);
+    expect(deps.updateEvent).toHaveBeenCalledTimes(2);
+    expect(deps.updateEvent.mock.calls[0]).toEqual([deps.client, 'b', { privacy: 'private' }, false]);
+    expect(deps.updateEvent.mock.calls[1][1]).toBe('maaaaac');
+  });
+
+  it('leaves the series alone when the privacy stays', async () => {
+    const occurrence = serverOccurrence('1.0');
+    const deps = actions(series('1.0'));
+
+    await saveOccurrenceEdit('this', {
+      event: occurrence, updates: { title: 'Planning, room 2' }, editor: editorOn(occurrence),
+      sendScheduling: true, userEmails: [ORGANIZER],
+    }, deps);
+
+    expect(deps.findMasterEvent).not.toHaveBeenCalled();
+    expect(deps.updateEvent).toHaveBeenCalledTimes(1);
+    expect(deps.updateEvent.mock.calls[0][1]).toBe('maaaaac');
   });
 });
 

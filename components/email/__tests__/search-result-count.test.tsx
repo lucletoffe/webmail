@@ -2,6 +2,7 @@ import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SearchResultCount } from '../search-result-count';
 import { useSettingsStore } from '@/stores/settings-store';
+import { useEmailStore } from '@/stores/email-store';
 import type { Email } from '@/lib/jmap/types';
 
 vi.mock('next-intl', () => ({
@@ -25,8 +26,11 @@ const results = [
   ...['x', 'y', 'z'].map((id) => mail(id, 't3')),
 ];
 
+const initialEmailState = useEmailStore.getState();
+
 beforeEach(() => {
   useSettingsStore.setState({ disableThreading: false });
+  useEmailStore.setState(initialEmailState, true);
 });
 
 // mail-16: the line above the results counts the rows the list shows.
@@ -62,5 +66,16 @@ describe('SearchResultCount', () => {
     useSettingsStore.setState({ disableThreading: true });
     const { container } = render(<SearchResultCount emails={results} hasMore />);
     expect(container.textContent).toBe('advanced_search.results_found_more {"count":10}');
+  });
+
+  // undust: a search in Drafts lists each draft on its own row.
+  it('counts messages in a search scoped to Drafts', () => {
+    useEmailStore.setState({
+      mailboxes: [{ id: 'mb-drafts', role: 'drafts' }] as never,
+      searchQuery: 'sprint',
+      searchMailboxId: 'mb-drafts',
+    });
+    const { container } = render(<SearchResultCount emails={results} hasMore={false} />);
+    expect(container.textContent).toBe('advanced_search.results_found {"count":10}');
   });
 });

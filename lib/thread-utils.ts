@@ -47,6 +47,37 @@ export function threadIdFromKey(threadKey: string): string {
 }
 
 /**
+ * Whether the message list shows one row per message rather than one per
+ * conversation: with grouping switched off, in Scheduled, and in Drafts.
+ * Each draft is a piece of work of its own that opens by itself in the
+ * composer; a conversation row would hide every draft but the newest.
+ */
+export function listShowsEachMessage(opts: {
+  disableThreading: boolean;
+  isScheduledView: boolean;
+  /** Role of the folder the rows come from (the search's folder in a search). */
+  folderRole?: string | null;
+}): boolean {
+  return opts.disableThreading || opts.isScheduledView || opts.folderRole === "drafts";
+}
+
+/**
+ * Role of the folder a list's rows come from: the search's folder scope in a
+ * search, else the listed folder, else the role of an aggregate "All …" view.
+ */
+export function listFolderRole(view: {
+  mailboxes: ReadonlyArray<{ id: string; role?: string | null }>;
+  mailboxId: string | null;
+  searching: boolean;
+  searchMailboxId: string;
+  unifiedRole?: string | null;
+}): string | undefined {
+  const roleOf = (id: string | null) => view.mailboxes.find((m) => m.id === id)?.role ?? undefined;
+  if (view.searching) return roleOf(view.searchMailboxId);
+  return roleOf(view.mailboxId) ?? view.unifiedRole ?? undefined;
+}
+
+/**
  * Groups emails by their threadId and creates ThreadGroup objects for UI display.
  * Single-email threads are still returned as ThreadGroups with emailCount=1.
  * When disableThreading is true, each email is placed into its own group using
@@ -117,6 +148,19 @@ export function groupEmailsByThread(
   }
 
   return threadGroups;
+}
+
+/**
+ * The messages a conversation row stands for, given one of them: every
+ * message of its conversation the list holds. A message the list doesn't
+ * hold stands alone.
+ */
+export function conversationInList(email: Email, listEmails: Email[]): Email[] {
+  if (!email.threadId) return [email];
+  const key = emailKeyFor(email);
+  const threadKey = threadKeyFor(email);
+  const members = listEmails.filter((e) => e.threadId && threadKeyFor(e) === threadKey);
+  return members.some((e) => emailKeyFor(e) === key) ? members : [email];
 }
 
 /**

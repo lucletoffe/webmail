@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { Mail, CalendarEvent, Users, Folder, Settings, Keyboard, Plus, Shield, LogOut, Check, Search, Puzzle, Accessibility } from "@/components/icons";
+import { Mail, CalendarEvent, ListTodo, Users, Folder, Settings, Keyboard, Plus, Shield, LogOut, Check, Search, Puzzle, Accessibility, PenSquare } from "@/components/icons";
 import { openAccessibilityPanel } from "@/components/accessibility/accessibility-quick-panel";
 import { AccountSwitcher } from "./account-switcher";
 import { iconForName } from "@/components/icons";
@@ -33,11 +33,17 @@ import { interceptLeave } from "@/lib/leave-guard";
 import { Avatar } from "@/components/ui/avatar";
 import { toUnicodeEmail } from "@/lib/idn";
 import { usePluginPages, pluginPageHref, isPluginPageActive } from "@/hooks/use-plugin-pages";
+import type { RegisteredPage } from "@/lib/plugin-sandbox/pages";
 import { NotificationBell } from "@/components/notifications/notification-center";
 import { useBottomControls } from "@/hooks/use-bottom-controls";
 import { useAllInboxesUnread } from "@/hooks/use-all-inboxes-unread";
 import { writeRailHints, type RailHint } from "@/lib/boot-skeleton/hints";
 import { usePrefetchAfterStart } from "@/hooks/use-prefetch-after-start";
+import { savePendingMailto } from "@/lib/protocol-handlers/session";
+import { SidebarAppBadge, useSidebarAppBadges } from "@/components/layout/sidebar-app-badge";
+
+/** The built-in apps and Settings, as the rail and its host name them. */
+export type RailItemId = 'mail' | 'calendar' | 'tasks' | 'contacts' | 'files' | 'settings';
 
 interface NavItem {
   id: string;
@@ -78,13 +84,13 @@ interface NavigationRailProps {
    * Pro interface to open the route as a tab instead. The visual rail is
    * unchanged.
    */
-  onNavigate?: (itemId: 'mail' | 'calendar' | 'contacts' | 'files' | 'settings') => boolean | void;
+  onNavigate?: (itemId: RailItemId) => boolean | void;
   /**
    * When `onNavigate` is in use, this controls which nav item the rail
    * highlights as active (since the URL alone no longer reflects the
    * active app).
    */
-  activeItemId?: 'mail' | 'calendar' | 'contacts' | 'files' | 'settings' | null;
+  activeItemId?: RailItemId | null;
   /**
    * The admin panel's own rail: shows the Admin entry as the current one,
    * for password admins too, who are not Stalwart admins.
@@ -95,6 +101,12 @@ interface NavigationRailProps {
    * palette (#641) instead of navigating anywhere.
    */
   onOpenSearch?: () => void;
+  /**
+   * Opens the composer from the rail's Compose button, which the rail shows
+   * when Compose is set to sit there. The mail page passes it; other pages
+   * leave it out, and the button goes to the mail page and opens it there.
+   */
+  onCompose?: () => void;
 }
 
 function StorageQuotaCircle({ quota, usagePercent }: { quota: StorageQuota; usagePercent: number }) {
@@ -238,6 +250,7 @@ export function NavigationRail({
   onNavigate,
   activeItemId,
   onOpenSearch,
+  onCompose,
   adminActive = false,
 }: NavigationRailProps) {
   const t = useTranslations("sidebar");
@@ -272,10 +285,28 @@ export function NavigationRail({
   const showAccessibilityButton = useSettingsStore((s) => s.showAccessibilityButton);
   const simpleMode = useSettingsStore((s) => s.simpleMode);
   const mountainView = useSettingsStore((s) => s.interfaceLayout === 'mountain-view');
+  // Compose at the top of the rail (Settings > Appearance > Compose button).
+  // Not on the Pro shell's rail, whose panes have their own button, or the
+  // admin panel's.
+  const composeOnRail = useSettingsStore((s) => s.composePlacement === 'rail') && !mountainView && !onNavigate && !adminActive;
+  const handleRailCompose = useCallback(() => {
+    if (onCompose) {
+      onCompose();
+      return;
+    }
+    // The mail page opens a pending in-app draft when it mounts.
+    savePendingMailto({ to: [], cc: [], bcc: [], subject: "", body: "", inApp: true });
+    router.push("/");
+  }, [onCompose, router]);
   const sidebarAppsEnabled = usePolicyStore((s) => s.isFeatureEnabled('sidebarAppsEnabled'));
   const filesEnabled = usePolicyStore((s) => s.isFeatureEnabled('filesEnabled'));
   const contactsEnabled = usePolicyStore((s) => s.isFeatureEnabled('contactsEnabled'));
   const calendarEnabled = usePolicyStore((s) => s.isFeatureEnabled('calendarEnabled'));
+  // Tasks as their own app (#1698): an entry of their own after the calendar.
+  const tasksPolicyEnabled = usePolicyStore((s) => s.isFeatureEnabled('calendarTasksEnabled'));
+  const enableCalendarTasks = useSettingsStore((s) => s.enableCalendarTasks);
+  const showTasksApp = useSettingsStore((s) => s.showTasksApp);
+  const tasksAppHidden = !supportsCalendar || !calendarEnabled || !tasksPolicyEnabled || !enableCalendarTasks || !showTasksApp;
   // Operator-provided apps (#931) plus the user's own; the gate above only
   // removes the user's, so a pinned set still shows when custom apps are off.
   const visibleSidebarApps = useResolvedSidebarApps();
@@ -295,9 +326,17 @@ export function NavigationRail({
   // at all. A dot keeps the count in the link's name; hidden drops it too.
   const unreadCountStyle = useSettingsStore((s) => s.unreadCountStyle);
   const badgeShown = (item: NavItem) => item.badge != null && item.badge > 0 && unreadCountStyle !== 'hidden';
+  // Counts that inline apps report from their frame (bulwark:app-badge), or
+  // a mark that their count cannot be trusted ("!" signed out, "?").
+  const appBadge = useSidebarAppBadges();
   // "Mail, 3 unread": the badge itself is hidden from screen readers.
   const itemName = (item: NavItem) =>
     badgeShown(item) ? tShell("name_unread", { name: t(item.labelKey), count: item.badge ?? 0 }) : t(item.labelKey);
+  // A plugin page's count (api.ui.setPages / setPageBadge), drawn and named
+  // like the mail's, under the same style; its name "Calls, 2".
+  const pageBadgeShown = (page: RegisteredPage) => page.badge != null && page.badge > 0 && unreadCountStyle !== 'hidden';
+  const pageName = (page: RegisteredPage) =>
+    pageBadgeShown(page) ? tShell("name_count", { name: page.title, count: page.badge ?? 0 }) : undefined;
   // Said with the admin entry; its dot alone is not announced.
   const updateLabel = hasUpdate ? tShell(updateImportant ? "update_important" : "update_available") : null;
 
@@ -319,6 +358,7 @@ export function NavigationRail({
   const navItems: NavItem[] = [
     { id: "mail", icon: Mail, labelKey: "mail", href: "/", badge: inboxUnread },
     { id: "calendar", icon: CalendarEvent, labelKey: "calendar", href: "/calendar", hidden: !supportsCalendar || !calendarEnabled },
+    { id: "tasks", icon: ListTodo, labelKey: "tasks", href: "/tasks", hidden: tasksAppHidden },
     { id: "contacts", icon: Users, labelKey: "contacts", href: "/contacts", hidden: !supportsContacts || !contactsEnabled },
     { id: "files", icon: Folder, labelKey: "files", href: "/files", hidden: !supportsFiles || !filesEnabled },
   ];
@@ -346,7 +386,7 @@ export function NavigationRail({
     writeRailHints(items);
     // navItems is rebuilt every render; its inputs are listed instead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, supportsCalendar, calendarEnabled, supportsContacts, contactsEnabled, supportsFiles, filesEnabled, sidebarAppsEnabled, !!onManageApps, isStalwartAdmin, showAccessibilityButton, quotaShown]);
+  }, [client, supportsCalendar, calendarEnabled, tasksAppHidden, supportsContacts, contactsEnabled, supportsFiles, filesEnabled, sidebarAppsEnabled, !!onManageApps, isStalwartAdmin, showAccessibilityButton, quotaShown]);
 
   const getIsActive = (href: string, itemId: string) => {
     if (activeAppId) return false;
@@ -360,7 +400,7 @@ export function NavigationRail({
     return pathname.startsWith(href);
   };
 
-  const handleNavClick = (itemId: 'mail' | 'calendar' | 'contacts' | 'files' | 'settings') =>
+  const handleNavClick = (itemId: RailItemId) =>
     (e: React.MouseEvent) => {
       if (interceptLeave(e)) return;
       if (onNavigate) {
@@ -412,7 +452,7 @@ export function NavigationRail({
               prefetch={prefetchLinks}
               key={item.id}
               href={item.href}
-              onClick={handleNavClick(item.id as 'mail' | 'calendar' | 'contacts' | 'files' | 'settings')}
+              onClick={handleNavClick(item.id as RailItemId)}
               data-tour={`nav-${item.id}`}
               className={cn(
                 "flex flex-col items-center justify-center gap-1 py-2 px-0.5 min-h-[44px] grow shrink-0 basis-[var(--tab-item-width,52px)]",
@@ -465,12 +505,20 @@ export function NavigationRail({
                   : "text-muted-foreground hover:text-foreground"
               )}
               aria-current={isActive ? "page" : undefined}
+              aria-label={pageName(page)}
             >
               <div className={cn(
                 "relative",
                 mountainView && isActive && "min-w-14 rounded-full bg-primary/15 px-4 py-[3px]"
               )}>
                 <PageIcon className="w-5 h-5" />
+                {pageBadgeShown(page) && (unreadCountStyle === 'dot' ? (
+                  <span aria-hidden="true" data-testid="rail-page-dot" className="absolute -top-0.5 -end-1 w-2.5 h-2.5 rounded-full bg-red-500" />
+                ) : (
+                  <span aria-hidden="true" data-testid="rail-page-count" className="absolute -top-1.5 -end-2.5 flex items-center justify-center min-w-[16px] h-4 text-[0.625rem] font-bold rounded-full bg-red-600 text-white px-1">
+                    {page.badge! > 99 ? "99+" : page.badge}
+                  </span>
+                ))}
                 {isActive && !mountainView && (
                   <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-4 h-0.5 rounded-full bg-primary" />
                 )}
@@ -502,9 +550,12 @@ export function NavigationRail({
                   ? "text-primary"
                   : "text-muted-foreground hover:text-foreground"
               )}
+              aria-label={appBadge(app).label}
+              title={appBadge(app).stateText}
             >
               <div className="relative">
                 <SidebarAppIcon app={app} className="w-5 h-5" />
+                <SidebarAppBadge mark={appBadge(app).mark} placement="icon" />
                 {isActive && (
                   <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-4 h-0.5 rounded-full bg-primary" />
                 )}
@@ -610,6 +661,31 @@ export function NavigationRail({
         role="navigation"
         aria-label={t("nav_label")}
       >
+        {composeOnRail && (
+          <>
+            <button
+              type="button"
+              onClick={handleRailCompose}
+              data-rail-compose=""
+              data-tour="compose-button"
+              className={cn(
+                "flex items-center gap-2.5 shrink-0 rounded-xl bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors duration-150",
+                collapsed ? "justify-center w-10 h-10" : "px-2.5 h-10 text-sm font-medium",
+                "tap:min-h-[44px]",
+              )}
+              aria-label={t("compose")}
+              title={t("compose_hint")}
+            >
+              <PenSquare className="w-[18px] h-[18px] flex-shrink-0" />
+              {!collapsed && <span className="truncate">{t("compose")}</span>}
+            </button>
+            <div
+              aria-hidden="true"
+              className={cn("border-t shrink-0", collapsed ? "w-8 mx-auto my-1" : "mx-2 my-1")}
+              style={{ borderColor: 'rgba(128, 128, 128, 0.3)' }}
+            />
+          </>
+        )}
         {onOpenSearch && (
           <button
             type="button"
@@ -636,7 +712,7 @@ export function NavigationRail({
               prefetch={prefetchLinks}
               key={item.id}
               href={item.href}
-              onClick={handleNavClick(item.id as 'mail' | 'calendar' | 'contacts' | 'files' | 'settings')}
+              onClick={handleNavClick(item.id as RailItemId)}
               data-tour={`nav-${item.id}`}
               className={cn(
                 "relative flex items-center gap-2.5 rounded-md transition-colors duration-150",
@@ -694,12 +770,25 @@ export function NavigationRail({
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
               aria-current={isActive ? "page" : undefined}
-              aria-label={collapsed ? page.title : undefined}
+              aria-label={pageName(page) ?? (collapsed ? page.title : undefined)}
               title={collapsed ? `${page.title} (${page.pluginName})` : page.pluginName}
               style={collapsed ? undefined : { paddingBlock: 'var(--density-sidebar-py)' }}
             >
               <PageIcon className={cn("w-[18px] h-[18px] flex-shrink-0", isActive && "text-primary")} />
               {!collapsed && <span className="truncate">{page.title}</span>}
+              {pageBadgeShown(page) && (unreadCountStyle === 'dot' ? (
+                <span aria-hidden="true" data-testid="rail-page-dot" className={cn(
+                  "absolute w-2.5 h-2.5 rounded-full bg-red-500",
+                  collapsed ? "top-1 end-1" : "end-2.5"
+                )} />
+              ) : (
+                <span aria-hidden="true" data-testid="rail-page-count" className={cn(
+                  "absolute flex items-center justify-center min-w-[16px] h-4 text-[0.625rem] font-bold rounded-full bg-red-600 text-white px-1",
+                  collapsed ? "-top-0.5 -end-0.5" : "end-1.5"
+                )}>
+                  {page.badge! > 99 ? "99+" : page.badge}
+                </span>
+              ))}
             </Link>
           );
         })}
@@ -738,11 +827,13 @@ export function NavigationRail({
                   ? "bg-primary/10 text-primary font-medium"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
-              title={collapsed ? app.name : undefined}
+              title={appBadge(app).stateText ?? (collapsed ? app.name : undefined)}
+              aria-label={appBadge(app).label}
               style={collapsed ? undefined : { paddingBlock: 'var(--density-sidebar-py)' }}
             >
               <SidebarAppIcon app={app} className={cn("w-[18px] h-[18px] flex-shrink-0", isActive && "text-primary")} />
               {!collapsed && <span className="truncate">{app.name}</span>}
+              <SidebarAppBadge mark={appBadge(app).mark} placement={collapsed ? "rail-collapsed" : "rail-expanded"} />
             </button>
           );
         })}

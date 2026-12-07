@@ -23,6 +23,7 @@ import { useAccountPrincipalEmails } from "@/hooks/use-account-principal-emails"
 import { Button } from "@/components/ui/button";
 import { CalendarSkeleton, CalendarSkeletonBody, CalendarViewSkeleton, calendarSkeletonText } from "@/components/boot-skeleton/calendar-skeleton";
 import { SkeletonRegion } from "@/components/boot-skeleton/kit";
+import { TasksSkeleton, TasksSkeletonBody, TasksListSkeleton, tasksSkeletonText } from "@/components/boot-skeleton/tasks-skeleton";
 import { useSkeletonLabels } from "@/components/boot-skeleton/use-skeleton-labels";
 import { CalendarToolbar } from "@/components/calendar/calendar-toolbar";
 import { CalendarMonthView } from "@/components/calendar/calendar-month-view";
@@ -32,15 +33,18 @@ import { CalendarAgendaView } from "@/components/calendar/calendar-agenda-view";
 import { TaskListView, filterTasksForList, defaultTaskList } from "@/components/calendar/task-list-view";
 import { CalendarLoadErrorNotice } from "@/components/calendar/calendar-load-error-notice";
 import { TaskToolbar } from "@/components/calendar/task-toolbar";
+import { TasksSidebarFilters } from "@/components/calendar/tasks-sidebar-filters";
+import { PluginActions } from "@/components/plugins/plugin-actions";
 import { PluginTaskView, usePluginTaskView } from "@/components/plugins/plugin-task-view";
 import { onOpenTask } from "@/lib/plugin-sandbox/open-task";
 import { TaskModal } from "@/components/calendar/task-modal";
 import { dueFor, type TaskDueChoice } from "@/components/calendar/task-context-menu";
 import { MiniCalendar } from "@/components/calendar/mini-calendar";
 import { CalendarSidebarPanel } from "@/components/calendar/calendar-sidebar-panel";
-import { EventModal, type PendingEventPreview } from "@/components/calendar/event-modal";
+import { EventModal, defaultShowAs, type PendingEventPreview } from "@/components/calendar/event-modal";
 import { EventDetailPopover } from "@/components/calendar/event-detail-popover";
 import { EventContextMenu } from "@/components/calendar/event-context-menu";
+import { CopyToCalendarDialog } from "@/components/calendar/copy-to-calendar-dialog";
 import { AppTopBannerSlot } from "@/components/plugins/app-top-banner-slot";
 import { useStrictestDevices } from "@/hooks/use-device-policy";
 import { EmptySpaceContextMenu } from "@/components/calendar/empty-space-context-menu";
@@ -48,6 +52,11 @@ import { useContextMenu } from "@/hooks/use-context-menu";
 import { useRefreshGesture } from "@/hooks/use-refresh-gesture";
 import { useCalendarPushRefresh } from "@/hooks/use-calendar-push-refresh";
 import { downloadEventICS } from "@/lib/calendar-ics-export";
+import { isForwardableMeeting } from "@/lib/calendar-forward";
+import { useForwardInvitation } from "@/components/calendar/use-forward-invitation";
+import { PendingInvitations } from "@/components/calendar/pending-invitations";
+import { answerTargetId } from "@/lib/calendar-pending-invitations";
+import { consumePendingEventDraft } from "@/lib/event-from-mail";
 import { ICalImportModal } from "@/components/calendar/ical-import-modal";
 import { ICalSubscriptionModal } from "@/components/calendar/ical-subscription-modal";
 import { ProtocolAccountPicker } from "@/components/protocol/protocol-account-picker";
@@ -64,8 +73,9 @@ import { ResizeHandle } from "@/components/layout/resize-handle";
 import { EdgeDrawer } from "@/components/layout/edge-drawer";
 import { descriptionWithNote } from "@/lib/calendar-description";
 import { filterTasksByCalendars, taskSeriesId } from "@/lib/calendar-tasks";
+import { withoutUnsubscribedShares } from "@/lib/calendar-visibility";
 import { baseEventStoreId, isServerRecurrenceInstance, storeIdBeside } from "@/lib/recurrence-instances";
-import { deleteOccurrence, saveOccurrenceEdit, type EventEditorState } from "@/lib/recurrence-scope-edit";
+import { deleteOccurrence, movedEvent, saveOccurrenceEdit, whenAfterMove, type EventEditorState } from "@/lib/recurrence-scope-edit";
 import { useContactNameResolver } from "@/hooks/use-contact-name-resolver";
 import { getClientByLocalAccountId } from "@/stores/client-registry";
 import { useCalendarErrorMessage } from "@/hooks/use-calendar-error-message";
@@ -81,11 +91,14 @@ import type { Calendar, CalendarEvent, CalendarParticipant, CalendarRights, Cale
 import { ShareCollectionDialog } from "@/components/settings/share-collection-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
+import { useFormatEventDate } from "@/hooks/use-format-event-date";
 import { SchedulingDeniedError } from "@/lib/jmap/scheduling-error";
 import { CreateCalendarModal } from "@/components/calendar/create-calendar-modal";
 import { CalendarSidebarHeader } from "@/components/calendar/calendar-sidebar-header";
 import { getUserParticipantId, collectUserCalendarAddresses, userOrganizes, getParticipantList } from "@/lib/calendar-participants";
 import type { AnswerTarget } from "@/lib/calendar-delegate";
+import { gridAnswerTargets, useAccountOwners } from "./answer-bars";
+import { CalendarOwnersContext, ownerOfCalendar } from "@/hooks/use-reply-emails";
 import type { MoveEventHandler } from "@/hooks/use-time-grid-interactions";
 import type { RevealTime } from "@/hooks/use-display-hours";
 import { generateBirthdayEvents, createBirthdayCalendar, BIRTHDAY_CALENDAR_ID } from "@/lib/birthday-calendar";
@@ -97,7 +110,8 @@ import { debug } from "@/lib/debug";
 import { consumePendingWebcal, hasPendingWebcal, subscribeToPendingWebcal } from "@/lib/protocol-handlers/session";
 import { useHandoffFiles } from "@/hooks/use-handoff-files";
 import type { ParsedWebcal } from "@/lib/protocol-handlers/webcal";
-import { appPath, buildCalendarPath, parseCalendarPath, type CalendarDeepLink } from "@/lib/deep-links";
+import { endAfterEventLength } from "@/lib/calendar-event-length";
+import { appPath, buildCalendarPath, calendarEventLinkState, parseCalendarPath, type CalendarDeepLink } from "@/lib/deep-links";
 import { consumePendingDeepLinkEntry, subscribePendingDeepLink } from "@/lib/deep-link-handoff";
 import { useDeepLinkUrl } from "@/hooks/use-deep-link-url";
 import { useCloseOnBack } from "@/hooks/use-close-on-back";
@@ -139,9 +153,19 @@ import { useCollectionNames } from "@/hooks/use-collection-names";
 // `fromEditor`: asked on the way out of the event editor, which stays open
 // until a scope is picked, so Cancel goes back to it with the changes.
 type PendingScopeAction =
-  | { type: "edit"; event: CalendarEvent; updates: Partial<CalendarEvent>; editor?: EventEditorState; sendScheduling?: boolean; fromEditor?: boolean }
+  | { type: "edit"; event: CalendarEvent; updates: Partial<CalendarEvent>; editor?: EventEditorState; sendScheduling?: boolean; fromEditor?: boolean; note?: string }
   | { type: "delete"; event: CalendarEvent; sendScheduling?: boolean; fromEditor?: boolean }
   | { type: "rsvp"; event: CalendarEvent; participantId: string; status: CalendarParticipant["participationStatus"]; sentBy?: string };
+
+/**
+ * Who a drag or resize of `event` reaches (#1752): the user as its
+ * organizer moves it for its attendees, anyone else only their own copy.
+ * Null for an event without attendees, which moves at once.
+ */
+function moveAudience(event: CalendarEvent, userEmails: string[]): { organizes: boolean; attendees: number } | null {
+  const attendees = getParticipantList(event).filter((p) => !p.isOrganizer).length;
+  return attendees > 0 ? { organizes: userOrganizes(event, userEmails), attendees } : null;
+}
 
 /** How long a sideways scroll rests on a day before that day becomes the selection. */
 const VISIBLE_DATE_SETTLE_MS = 300;
@@ -170,14 +194,38 @@ function isRecurringEvent(event: CalendarEvent): boolean {
   return (event.recurrenceRules?.length ?? 0) > 0 || event.recurrenceId != null;
 }
 
+type RsvpStatus = CalendarParticipant['participationStatus'];
+
+/** The grid menu's answers: the user's own, and the owner's in a shared calendar (#1760). */
+function gridAnswerMenuProps(targets: AnswerTarget[] | null, respond: (target: AnswerTarget, status: RsvpStatus) => void) {
+  const self = targets?.find((target) => target.kind === "self");
+  const owner = targets?.find((target) => target.kind === "owner");
+  return {
+    onRespond: self ? (status: RsvpStatus) => respond(self, status) : undefined,
+    responseStatus: self?.status,
+    ownerAnswer: owner
+      ? { name: owner.ownerName ?? "", status: owner.status, onRespond: (status: RsvpStatus) => respond(owner, status) }
+      : undefined,
+  };
+}
+
 export interface CalendarAppProps {
   /** Path segments after `/calendar` (`['day', '2026-08-06']`). */
   linkSegments?: string[];
+  /**
+   * `tasks`: the Tasks app (/tasks, #1698). The calendar's task list, task
+   * editor and task lists, under its own name and without the calendar's
+   * views, dates and calendars.
+   */
+  surface?: "calendar" | "tasks";
 }
 
-export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = {}) {
+export function CalendarApp({ linkSegments: routeSegments, surface = "calendar" }: CalendarAppProps = {}) {
+  const tasksSurface = surface === "tasks";
   // Static Lite build: the route params are empty, read the link from the URL.
-  const linkSegments = useLiteLinkSegments('calendar', routeSegments);
+  const liteLinkSegments = useLiteLinkSegments(tasksSurface ? 'tasks' : 'calendar', routeSegments);
+  // The Tasks app takes no permalinks of its own.
+  const linkSegments = tasksSurface ? undefined : liteLinkSegments;
   const shownName = useCollectionNames();
   const router = useRouter();
   const t = useTranslations("calendar");
@@ -187,8 +235,9 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   const describeError = useCalendarErrorMessage();
   const tSidebar = useTranslations("sidebar");
   const tOffline = useTranslations("calendar_offline");
-  useDocumentTitle(tSidebar("calendar"));
-  useDesktopWindowName(tSidebar("calendar"), { withAccount: true });
+  const appName = tSidebar(tasksSurface ? "tasks" : "calendar");
+  useDocumentTitle(appName);
+  useDesktopWindowName(appName, { withAccount: true });
   const skeletonLabels = useSkeletonLabels();
   const { demoMode } = useConfig();
   // Subscriptions fetch the feed through /api/fetch-ical, which the demo has no
@@ -210,7 +259,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   const [narrowSidebarOpen, setNarrowSidebarOpen] = useState(false);
   const closeNarrowSidebar = useCallback(() => setNarrowSidebarOpen(false), []);
   useEffect(() => { if (!isNarrow) setNarrowSidebarOpen(false); }, [isNarrow]);
-  const { showAppsModal, inlineApp, loadedApps, handleManageApps, handleInlineApp, closeInlineApp, closeAppsModal } = useSidebarApps();
+  const { showAppsModal, inlineApp, handleManageApps, handleInlineApp, closeInlineApp, closeAppsModal } = useSidebarApps();
   const { client, isAuthenticated, logout, checkAuth, switchAccount, activeAccountId, isLoading: authLoading } = useAuthStore();
   const [initialCheckDone, setInitialCheckDone] = useState(() => useAuthStore.getState().isAuthenticated && !!useAuthStore.getState().client);
   // A .ics opened from the OS (lib/launch-handoff.ts). The standard page that
@@ -219,16 +268,24 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   const launchedFile = useHandoffFiles("calendar", isAuthenticated && !!client && !demoMode && (isEmbedded || !proInterfaceActive));
   const { quota, isPushConnected } = useEmailStore();
   const {
-    calendars, events, selectedDate, viewMode, selectedCalendarIds,
+    calendars: storeCalendars, events, selectedDate, viewMode, selectedCalendarIds: storeSelectedCalendarIds,
     isLoading, isLoadingEvents, supportsCalendar, error, eventsLoadError,
     fetchCalendars, fetchEvents, createEvent, updateEvent, deleteEvent, rsvpEvent,
-    setSelectedDate, setViewMode, toggleCalendarVisibility, updateCalendar, shareCalendar,
+    setSelectedDate, setViewMode: storeSetViewMode, showViewMode, toggleCalendarVisibility, updateCalendar, shareCalendar,
     removeCalendar, clearCalendarEvents,
     refreshAllSubscriptions, icalSubscriptions, isSubscriptionCalendar,
   } = useCalendarStore();
   const calendarEnabled = usePolicyStore((s) => s.isFeatureEnabled('calendarEnabled'));
   const { firstDayOfWeek, timeFormat, showWeekNumbers, enableCalendarTasks, showTasksOnCalendar, calendarHoverPreview, showBirthdayCalendar, birthdayCalendarColor, updateSetting } = useSettingsStore();
   const sharedCalendarColors = useSettingsStore((s) => s.sharedCalendarColors);
+  // Shared calendars the user hasn't subscribed to stay out of the sidebar
+  // and the grid while they asked for that (#1731).
+  const hideUnsubscribedCalendars = useSettingsStore((s) => s.hideUnsubscribedCalendars);
+  const { calendars, selectedIds: selectedCalendarIds } = useMemo(
+    () => withoutUnsubscribedShares(storeCalendars, storeSelectedCalendarIds, hideUnsubscribedCalendars),
+    [storeCalendars, storeSelectedCalendarIds, hideUnsubscribedCalendars],
+  );
+  const defaultEventLength = useSettingsStore((s) => s.defaultEventLength);
   const setSharedCalendarColor = useSettingsStore((s) => s.setSharedCalendarColor);
   const removeSharedCalendarColor = useSettingsStore((s) => s.removeSharedCalendarColor);
   const taskStore = useTaskStore();
@@ -236,7 +293,30 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   const toggleTaskCompleteFn = useTaskStore(state => state.toggleTaskComplete);
   const { identities } = useIdentityStore();
   const contacts = useContactStore((s) => s.contacts);
-  const normalizedViewMode = isCalendarViewMode(viewMode) ? viewMode : "month";
+  // Settings > Calendar > Tasks as their own app (#1698): the calendar keeps
+  // its four views and the Tasks app shows the list.
+  const showTasksApp = useSettingsStore((s) => s.showTasksApp);
+  const tasksPolicyEnabled = usePolicyStore((s) => s.isFeatureEnabled('calendarTasksEnabled'));
+  const tasksAppOn = enableCalendarTasks && showTasksApp && tasksPolicyEnabled;
+  const storedViewMode = isCalendarViewMode(viewMode) ? viewMode : "month";
+  const normalizedViewMode: CalendarViewMode = tasksSurface
+    ? "tasks"
+    : tasksAppOn && storedViewMode === "tasks" ? "month" : storedViewMode;
+  // A view picked here: the calendar's views stay in the calendar, the task
+  // list opens in the Tasks app while that has its own icon.
+  const setViewMode = useCallback((mode: CalendarViewMode) => {
+    if (tasksSurface) {
+      if (mode === "tasks") return;
+      storeSetViewMode(mode);
+      router.push("/calendar");
+      return;
+    }
+    if (mode === "tasks" && tasksAppOn) {
+      router.push("/tasks");
+      return;
+    }
+    storeSetViewMode(mode);
+  }, [tasksSurface, tasksAppOn, storeSetViewMode, router]);
   const activeLocalAccountId = useAccountStore((s) => s.activeAccountId);
   const lastEventCalendarIds = useCalendarStore((s) => s.lastEventCalendarIds);
   const rememberEventCalendar = useCalendarStore((s) => s.rememberEventCalendar);
@@ -266,6 +346,13 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   const resolveContactName = useContactNameResolver();
 
   const [showEventModal, setShowEventModal] = useState(false);
+  // The desktop editor as a large dialog (#1757). Like the composer's full
+  // screen it isn't remembered: each editor opens as the sheet.
+  const [eventEditorExpanded, setEventEditorExpanded] = useState(false);
+  const toggleEventEditorExpanded = useCallback(() => setEventEditorExpanded((v) => !v), []);
+  useEffect(() => {
+    if (!showEventModal) setEventEditorExpanded(false);
+  }, [showEventModal]);
   const [showImportModal, setShowImportModal] = useState(false);
   // Event search (CAL-16): the query in the toolbar box; on phones the box
   // opens as a row of its own.
@@ -323,6 +410,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   }, [showEventModal]);
   const [showTaskModal, setShowTaskModal] = useState(false);
   const [editTask, setEditTask] = useState<import("@/lib/jmap/types").CalendarTask | null>(null);
+  const [newTaskParent, setNewTaskParent] = useState<CalendarTask | null>(null);
   const [mobileReturnToMonth, setMobileReturnToMonth] = useState(false);
   // Whether the open event or task editor holds unsaved changes (R5).
   const eventEditorDirtyRef = useRef(false);
@@ -386,10 +474,13 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     } else if (client && !calendarEnabled) {
       // Calendar disabled by admin policy - send the user back to mail.
       router.push("/");
+    } else if (client && tasksSurface && !(enableCalendarTasks && tasksPolicyEnabled)) {
+      // Tasks turned off: the Tasks app has nothing to show.
+      router.replace("/calendar");
     } else if (client && !supportsCalendar && !pendingWebcalAccountChoice && !isProtocolAccountSwitching && !pendingSubscription && !hasPendingWebcal()) {
       router.push("/");
     }
-  }, [initialCheckDone, isAuthenticated, authLoading, client, calendarEnabled, supportsCalendar, pendingWebcalAccountChoice, isProtocolAccountSwitching, pendingSubscription, router]);
+  }, [initialCheckDone, isAuthenticated, authLoading, client, calendarEnabled, supportsCalendar, pendingWebcalAccountChoice, isProtocolAccountSwitching, pendingSubscription, router, tasksSurface, enableCalendarTasks, tasksPolicyEnabled]);
 
   useEffect(() => {
     if (error) {
@@ -477,16 +568,6 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       fetchCalendars(client);
     }
   }, [client, fetchCalendars, isEmbedded, proInterfaceActive]);
-
-  // Auto-refresh iCal subscriptions
-  useEffect(() => {
-    if (!client) return;
-    // Refresh on mount (respects per-subscription interval)
-    refreshAllSubscriptions(client);
-    // Check again every 5 minutes
-    const interval = setInterval(() => refreshAllSubscriptions(client), 5 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, [client, refreshAllSubscriptions]);
 
   // Auto-add birthday calendar to selected IDs only when the setting flips
   // off→on. Firing on every mount would undo a user's manual hide via the
@@ -714,11 +795,12 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   }, [isMobile, normalizedViewMode, navigatePrev, navigateNext]);
 
   const handleSelectDate = useCallback((date: Date) => {
-    // On mobile month view, tapping a date switches to day view on that day.
+    // On mobile month view, tapping a date shows that day in day view. It is
+    // a look at one day, not a view picked: not kept, not synced (#1953).
     if (isMobile && normalizedViewMode === "month") {
       jumpTo(date);
       setMobileReturnToMonth(true);
-      setViewMode("day");
+      showViewMode("day");
     } else {
       // A click in the grid selects the day without moving the view.
       setSelectedDate(date);
@@ -726,18 +808,20 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     }
     // Close the narrow-pane sidebar overlay after the user picks a date.
     setNarrowSidebarOpen(false);
-  }, [setSelectedDate, jumpTo, isMobile, normalizedViewMode, setViewMode]);
+  }, [setSelectedDate, jumpTo, isMobile, normalizedViewMode, showViewMode]);
 
   // Clicking a date number in the week or month header opens that day in
   // the day view, as in Google Calendar.
   const handleOpenDay = useCallback((date: Date) => {
-    setMobileReturnToMonth(isMobile && normalizedViewMode === "month");
+    const drillDown = isMobile && normalizedViewMode === "month";
+    setMobileReturnToMonth(drillDown);
     jumpTo(date);
     setSelectedDate(date);
     setMiniMonth(date);
-    setViewMode("day");
+    if (drillDown) showViewMode("day");
+    else setViewMode("day");
     setNarrowSidebarOpen(false);
-  }, [jumpTo, setSelectedDate, setViewMode, isMobile, normalizedViewMode]);
+  }, [jumpTo, setSelectedDate, setViewMode, showViewMode, isMobile, normalizedViewMode]);
 
   // The mini calendar is a navigation control: unlike a click in the week or
   // month grid, which marks a day that is already on screen, picking a day
@@ -746,15 +830,15 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     jumpTo(date);
     if (isMobile && normalizedViewMode === "month") {
       setMobileReturnToMonth(true);
-      setViewMode("day");
+      showViewMode("day");
     }
     setNarrowSidebarOpen(false);
-  }, [jumpTo, isMobile, normalizedViewMode, setViewMode]);
+  }, [jumpTo, isMobile, normalizedViewMode, showViewMode]);
 
   const navigateBackToMonth = useCallback(() => {
     setMobileReturnToMonth(false);
-    setViewMode("month");
-  }, [setViewMode]);
+    showViewMode("month");
+  }, [showViewMode]);
 
   // The mini calendar's arrows page only the mini calendar, as in Outlook,
   // Google and Apple Calendar: look at next month, then pick a day there,
@@ -826,14 +910,23 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   const openCreateTaskModal = useCallback(() => whenEditorsDiscarded(() => {
     closeEventPanelForTask();
     setEditTask(null);
+    setNewTaskParent(null);
+    setShowTaskModal(true);
+  }), [closeEventPanelForTask, whenEditorsDiscarded]);
+
+  // The list's "Add subtask…" (#1048): a new task under `parent`.
+  const openCreateSubtaskModal = useCallback((parent: CalendarTask) => whenEditorsDiscarded(() => {
+    closeEventPanelForTask();
+    setEditTask(null);
+    setNewTaskParent(parent);
     setShowTaskModal(true);
   }), [closeEventPanelForTask, whenEditorsDiscarded]);
 
   const openEditTaskModal = useCallback((task: CalendarTask) => whenEditorsDiscarded(() => {
     closeEventPanelForTask();
-    // An occurrence on the grid opens the task it repeats.
+    // An occurrence or listed series opens the raw task it repeats.
     const seriesId = taskSeriesId(task);
-    const master = seriesId === task.id ? task : useTaskStore.getState().tasks.find((t) => t.id === seriesId) ?? task;
+    const master = useTaskStore.getState().tasks.find((t) => t.id === seriesId) ?? task;
     setEditTask(master);
     setShowTaskModal(true);
   }), [closeEventPanelForTask, whenEditorsDiscarded]);
@@ -902,13 +995,14 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   // question, as Mail does. Undo makes the task again from what it held.
   const handleDeleteTaskWithUndo = useCallback(async (task: CalendarTask) => {
     if (!client) return;
+    const raw = useTaskStore.getState().tasks.find((t) => t.id === task.id) ?? task;
     try {
-      if (!(await taskStore.deleteTask(client, task.id))) return;
+      if (!(await taskStore.deleteTask(client, raw.id))) return;
     } catch (error) {
       toast.error(describeError(error, t("notifications.task_delete_error")));
       return;
     }
-    const { id: _id, created: _c, updated: _u, localAccountId: _l, originalId: _o, accountId: _a, isShared: _s, progressUpdated: _p, ...kept } = task;
+    const { id: _id, created: _c, updated: _u, localAccountId: _l, originalId: _o, accountId: _a, isShared: _s, progressUpdated: _p, seriesId: _sid, recurrenceId: _rid, ...kept } = raw;
     toast.success(t("notifications.task_deleted"), {
       action: {
         label: t("notifications.undo"),
@@ -1053,7 +1147,10 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   // the copy that closes over the current client and handlers.
   const applyCalendarDeepLink = (link: CalendarDeepLink) => {
     if (link.kind === 'view') {
-      setViewMode(link.view);
+      // Shown in this tab only: an old address must not replace the view the
+      // user picked since, in this tab or another (#1727).
+      if (link.view === 'tasks' && tasksAppOn) router.push('/tasks');
+      else showViewMode(link.view);
       if (link.date) jumpTo(link.date);
       return;
     }
@@ -1089,6 +1186,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   useEffect(() => {
     if (deepLinkHandledRef.current) return;
     if (!isAuthenticated || !client) return;
+    if (tasksSurface) return;
 
     const entry = linkSegments ? { segments: linkSegments } : consumePendingDeepLinkEntry('calendar');
     const segments = entry?.segments ?? [];
@@ -1096,35 +1194,36 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     deepLinkHandledRef.current = true;
     if (!link) return;
     applyCalendarDeepLinkRef.current(link);
-  }, [isAuthenticated, client, linkSegments]);
+  }, [isAuthenticated, client, linkSegments, tasksSurface]);
 
   // Pro shell only: this surface stays mounted for the whole session, so links
   // arriving after mount are delivered live instead of being parked forever.
   // Embedded-only: during a cold-load redirect the standard instance renders
   // briefly and must not steal the link parked for the Pro one.
   useEffect(() => {
-    if (!isEmbedded) return;
+    if (!isEmbedded || tasksSurface) return;
     return subscribePendingDeepLink('calendar', (segments, search) => {
       const link = parseCalendarPath(segments, new URLSearchParams(search ?? window.location.search));
       if (link) applyCalendarDeepLinkRef.current(link);
     });
-  }, [isEmbedded]);
+  }, [isEmbedded, tasksSurface]);
 
   // The permalink for what the calendar is currently showing. In the Pro
   // shell only the focused tab writes the address bar; the standard instance
   // that renders while Pro takes over a route stays silent.
   const isFocusedProTab = useIsFocusedProTab();
   const isPaneScoped = useIsPaneScoped();
+  // This app is the one on screen: in the Pro shell its focused tab, outside
+  // it the page (and not the standard page the Pro shell is taking over).
+  const inFront = isEmbedded ? isFocusedProTab : !proInterfaceActive;
   // The phone's full-screen task editor: Tab stays in it and the focus goes
   // back to the button that opened it. Escape is the editor's own (it asks
   // about unsaved changes).
   const mobileTaskEditorRef = useFocusTrap({ isActive: showTaskModal && isMobile, restoreFocus: true });
-  const eventLinkId = showEventModal && editEvent ? editEvent.id : null;
-  const calendarLinkPath = appPath(buildCalendarPath({
+  const calendarLinkPath = appPath(tasksSurface ? "/tasks" : buildCalendarPath({
     view: normalizedViewMode,
     date: selectedDate,
-    eventId: eventLinkId,
-    accountId: eventLinkId ? editEvent?.accountId : null,
+    ...(showEventModal && editEvent ? calendarEventLinkState(editEvent, activeLocalAccountId) : {}),
   }));
   useDeepLinkUrl(
     isEmbedded
@@ -1272,7 +1371,8 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     }
   }, [events, client]);
 
-  const refetchCurrentRange = useCallback(async () => {
+  // `accountIds`: reload only these accounts' events (see fetchEvents).
+  const refetchCurrentRange = useCallback(async (accountIds?: string[]) => {
     if (!client || !activeAccountId) return;
     const { dateRange: currentRange } = useCalendarStore.getState();
     if (!currentRange) return;
@@ -1280,7 +1380,8 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       await fetchAllAccountsEventsFn(accountClients, currentRange.start, currentRange.end);
       return;
     }
-    await fetchEvents(client, currentRange.start, currentRange.end);
+    if (accountIds) await fetchEvents(client, currentRange.start, currentRange.end, { accountIds });
+    else await fetchEvents(client, currentRange.start, currentRange.end);
   }, [client, fetchEvents, multiAccountEnabled, accountClients, activeAccountId, fetchAllAccountsEventsFn]);
 
   // Intercept browser refresh gestures (F5, Ctrl/Cmd+R, pull-to-refresh)
@@ -1303,13 +1404,20 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
 
   // Changes made elsewhere (another device, another session, an invitation)
   // reach the open calendar through push (#1349).
-  useCalendarPushRefresh(() => {
+  useCalendarPushRefresh((changes) => {
     if (!client || !supportsCalendar) return;
     // The standard instance under the Pro takeover leaves the data to the Pro tab.
     if (!isEmbedded && proInterfaceActive) return;
     const merged = multiAccountEnabled && accountClients.length > 0 && activeAccountId;
-    void (merged ? fetchAllAccountsCalendarsFn(accountClients, activeAccountId) : fetchCalendars(client));
-    void refetchCurrentRange();
+    // A changed event reloads its account's events only: a reload of every
+    // calendar shared with the user took seconds for each save (#1857).
+    if (changes.calendars || changes.eventAccountIds === null || merged) {
+      void (merged ? fetchAllAccountsCalendarsFn(accountClients, activeAccountId) : fetchCalendars(client));
+      void refetchCurrentRange();
+    } else if (changes.eventAccountIds.length > 0) {
+      const { dateRange: currentRange } = useCalendarStore.getState();
+      if (currentRange) void fetchEvents(client, currentRange.start, currentRange.end, { accountIds: changes.eventAccountIds });
+    }
     // Tasks are calendar objects too (e.g. one created over CalDAV).
     if (enableCalendarTasks && (normalizedViewMode === "tasks" || showTasksOnCalendar)) void fetchTasksFn(client);
   }, { enabled: isAuthenticated && !!client, includeBackground: multiAccountEnabled });
@@ -1417,7 +1525,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       openCreateModal(start, end, allDay);
       return;
     }
-    const finalEnd = end ?? (allDay ? start : new Date(start.getTime() + 60 * 60 * 1000));
+    const finalEnd = end ?? (allDay ? start : endAfterEventLength(start, defaultEventLength));
     // The account on screen's calendar, not the first account's (pim-p2-4).
     const preferred = preferredTarget(writableCalendars, activeLocalAccountId, lastEventCalendarIds);
     setShowEventModal(false);
@@ -1434,7 +1542,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         ? prev.calendarId
         : preferred?.id ?? "",
     }));
-  }), [isMobile, openCreateModal, writableCalendars, closeDetail, whenEditorsDiscarded, activeLocalAccountId, lastEventCalendarIds]);
+  }), [isMobile, openCreateModal, writableCalendars, closeDetail, whenEditorsDiscarded, activeLocalAccountId, lastEventCalendarIds, defaultEventLength]);
 
   // A day in the month view or the all-day row: an all-day event, the same
   // quick editor as a slot in week and day view.
@@ -1495,7 +1603,8 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         showWithoutTime: true,
         calendarIds: { [calendarId]: true },
         status: "confirmed",
-        freeBusyStatus: "busy",
+        // An all-day event doesn't block the day, as in the full editor (#1684).
+        freeBusyStatus: defaultShowAs(true),
         privacy: "public",
       });
       return;
@@ -1516,7 +1625,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       showWithoutTime: false,
       calendarIds: { [calendarId]: true },
       status: "confirmed",
-      freeBusyStatus: "busy",
+      freeBusyStatus: defaultShowAs(false),
       privacy: "public",
     });
   }, [quickDraft, handleSaveEvent]);
@@ -1551,6 +1660,14 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     setEditTask(null);
     setShowEventModal(true);
   }), [calendars, isSubscriptionCalendar, whenEditorsDiscarded]);
+
+  // A new event from a message (#1579), parked by the mail page: the
+  // editor opens on it once the calendars are there.
+  useEffect(() => {
+    if (!client || calendars.length === 0) return;
+    const draft = consumePendingEventDraft();
+    if (draft) handleDuplicateEvent({ id: "", calendarIds: {}, ...draft } as CalendarEvent);
+  }, [client, calendars.length, handleDuplicateEvent]);
 
   const handleDeleteEvent = useCallback(async (id: string, sendSchedulingMessages?: boolean) => {
     if (!client) { toast.error(t("notifications.event_error")); return; }
@@ -1659,7 +1776,9 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         toast.success(t("notifications.event_deleted"));
       }
       try {
-        await refetchCurrentRange();
+        // The series' account only: the calendars shared with the user
+        // didn't change (#1857).
+        await refetchCurrentRange([event.accountId ?? client.getCalendarsAccountId()]);
       } catch {
         debug.error("Failed to refresh calendar after scope operation");
       }
@@ -1672,13 +1791,30 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     }
   }, [client, pendingScopeAction, updateEvent, deleteEvent, createEvent, findMasterEvent, userEmailsFor, resolveContactName, refetchCurrentRange, submitRsvp, describeError, t, tOffline]);
 
+  // When a moved event happens, as the move question names it: its day,
+  // and its times for a timed one.
+  const formatEventDate = useFormatEventDate();
+  const movedWhen = useCallback((moved: CalendarEvent) => {
+    const start = getEventStartDate(moved);
+    if (moved.showWithoutTime) {
+      const last = getEventDisplayEndDate(moved);
+      return last.getTime() > start.getTime() ? `${formatEventDate(start)} – ${formatEventDate(last)}` : formatEventDate(start);
+    }
+    const time = timeFormat === "12h" ? "h:mm a" : "HH:mm";
+    return `${formatEventDate(start)}, ${format(start, time)}–${format(getEventEndDate(moved), time)}`;
+  }, [formatEventDate, timeFormat]);
+
   // A drag or resize. A series asks which occurrences it covers, as the
-  // editor does; one event moves at once and can be moved back.
+  // editor does; one event moves at once and can be moved back. With
+  // attendees, the user says first that the move goes out to them, or that
+  // only their own copy moves (#1752).
   const handleMoveEvent = useCallback<MoveEventHandler>(async (event, updates, sendScheduling, kind) => {
     if (!client) { toast.error(t("notifications.event_move_error")); return; }
+    const audience = moveAudience(event, userEmailsFor(event));
+    const audienceNote = audience
+      ? (audience.organizes ? t("move_confirm_organizer_message") : t("move_confirm_attendee_message"))
+      : undefined;
     if (isRecurringEvent(event)) {
-      const moved = { ...event, ...updates };
-      const allDay = !!event.showWithoutTime;
       // The attendees stay as they are; the save works out the rest from
       // where the occurrence went, as for a time changed in the editor.
       const attendees = getParticipantList(event, { resolveName: resolveContactName })
@@ -1692,11 +1828,29 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         editor: {
           initialAttendees: attendees,
           attendees,
-          when: { allDay, start: getEventStartDate(moved), end: allDay ? getEventDisplayEndDate(moved) : getEventEndDate(moved) },
+          when: whenAfterMove(event, updates),
           ruleChanged: false,
         },
+        // The scope question says it too: one dialog, not two in a row.
+        note: audienceNote,
       });
       return;
+    }
+    if (audience) {
+      const moved = movedEvent(event, updates);
+      const title = event.title || t("events.no_title");
+      const confirmed = await confirmAction(audience.organizes
+        ? {
+            title: t("move_confirm_organizer_title", { title, when: movedWhen(moved) }),
+            message: audienceNote!,
+            confirmText: t("move_confirm_organizer_confirm"),
+          }
+        : {
+            title: t("move_confirm_attendee_title", { title }),
+            message: audienceNote!,
+            confirmText: t("move_confirm_attendee_confirm"),
+          });
+      if (!confirmed) return;
     }
     try {
       // false: a plugin stopped it and said why.
@@ -1718,7 +1872,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       },
     });
     keepEventClearOfToast(event.id, shown);
-  }, [client, updateEvent, resolveContactName, describeError, t]);
+  }, [client, updateEvent, resolveContactName, describeError, t, userEmailsFor, confirmAction, movedWhen]);
 
   const handleRsvp = useCallback(async (eventId: string, participantId: string, status: CalendarParticipant['participationStatus'], sentBy?: string) => {
     if (!client) return;
@@ -1764,6 +1918,27 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     handleDuplicateEvent(event);
   }, [detailEvent, closeDetail, handleDuplicateEvent]);
 
+  const forwardInvitation = useForwardInvitation();
+
+  // The sidebar's list of invitations not answered yet (#1669).
+  const handlePendingRespond = useCallback(async (event: CalendarEvent, participantId: string, status: RsvpStatus) => {
+    if (!client) return false;
+    try {
+      const sent = await rsvpEvent(client, answerTargetId(event), participantId, status, undefined, "series");
+      if (sent) toast.success(t("notifications.rsvp_updated"));
+      return sent;
+    } catch (error) {
+      toast.error(describeError(error, t("notifications.rsvp_error")));
+      return false;
+    }
+  }, [client, rsvpEvent, describeError, t]);
+  const handlePendingOpen = useCallback((event: CalendarEvent) => {
+    setNarrowSidebarOpen(false);
+    const start = getEventStartDate(event);
+    if (!Number.isNaN(start.getTime())) jumpTo(start);
+    openEditModal(event);
+  }, [jumpTo, openEditModal]);
+
   const handleExportICS = useCallback((event: CalendarEvent) => {
     try {
       downloadEventICS(event);
@@ -1807,28 +1982,42 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     (event: CalendarEvent) => copyTargetsFor(event, writableCalendars, localAccounts),
     [writableCalendars, localAccounts],
   );
-  const handleCopyToAccount = useCallback(async (event: CalendarEvent, target: { account: { email?: string; username?: string; id: string }; calendar: Calendar }) => {
-    if (!client) { toast.error(t("notifications.event_error")); return; }
+  // An independent copy in another calendar, under a new UID; a series
+  // whole. False when it couldn't be made, after saying so.
+  const copyEventInto = useCallback(async (event: CalendarEvent, calendarId: string): Promise<boolean> => {
+    if (!client) { toast.error(t("notifications.event_error")); return false; }
     let source = event;
     if (event.recurrenceId && event.recurrenceRules?.length && event.originalId) {
       // From its own login only: the same id is another event elsewhere.
       const sourceClient = event.localAccountId ? useAuthStore.getState().getClientForAccount(event.localAccountId) : client;
-      if (!sourceClient) { toast.error(t("notifications.event_error")); return; }
+      if (!sourceClient) { toast.error(t("notifications.event_error")); return false; }
       const isSharedSource = calendars.some((c) => event.calendarIds?.[c.id] && c.isShared);
       const master = await sourceClient.getCalendarEvent(event.originalId, isSharedSource ? event.accountId : undefined).catch(() => null);
       if (master) source = master;
     }
-    const address = accountAddress(target.account);
     try {
-      const created = await createEvent(client, buildCopyToCalendarData(source, target.calendar.id));
-      if (!created) return;
-      toast.success(tP2Cal("copied_to_account", { address }), {
-        action: { label: tP2Cal("delete_original"), onClick: () => handleDeleteContextMenu(event) },
-      });
+      return !!(await createEvent(client, buildCopyToCalendarData(source, calendarId)));
     } catch (error) {
       toast.error(describeError(error, t("notifications.event_error")));
+      return false;
     }
-  }, [client, calendars, createEvent, describeError, t, tP2Cal, handleDeleteContextMenu]);
+  }, [client, calendars, createEvent, describeError, t]);
+  const handleCopyToAccount = useCallback(async (event: CalendarEvent, target: { account: { email?: string; username?: string; id: string }; calendar: Calendar }) => {
+    if (!(await copyEventInto(event, target.calendar.id))) return;
+    toast.success(tP2Cal("copied_to_account", { address: accountAddress(target.account) }), {
+      action: { label: tP2Cal("delete_original"), onClick: () => handleDeleteContextMenu(event) },
+    });
+  }, [copyEventInto, tP2Cal, handleDeleteContextMenu]);
+
+  // "Copy to calendar…" (#1513): a subscription's event, or another one the
+  // user can't change, kept as their own in a calendar they pick. Refreshing
+  // the subscription leaves the copy alone.
+  const [copyToCalendarEvent, setCopyToCalendarEvent] = useState<CalendarEvent | null>(null);
+  const handleCopyToCalendar = useCallback(async (event: CalendarEvent, calendar: Calendar) => {
+    setCopyToCalendarEvent(null);
+    if (!(await copyEventInto(event, calendar.id))) return;
+    toast.success(tP2Cal("copied_to_calendar", { calendar: shownName.calendar(calendar) }));
+  }, [copyEventInto, tP2Cal, shownName]);
 
   const handleRsvpFromDetail = useCallback(async (status: CalendarParticipant['participationStatus'], target?: AnswerTarget) => {
     if (!detailEvent || !client) return;
@@ -1859,9 +2048,12 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       if (isAppShortcutBlocked(e)) return;
       if (isContextMenuOpen()) return;
       if (showEventModal || showTaskModal || detailPinned) return;
+      if (!inFront) return;
 
       const action = calendarShortcutAction(e, useSettingsStore.getState().singleKeyShortcuts !== false);
       if (!action) return;
+      // The Tasks app has no dates or views to switch: N makes a task.
+      if (tasksSurface && action !== "new") return;
       // A slider, tabs or a menu keeps its own arrows.
       if ((action === "prev" || action === "next") && isArrowKeyWidgetTarget(e)) return;
       if (action !== "new" && action !== "search") leaveSearch();
@@ -1881,7 +2073,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [navigatePrev, navigateNext, goToToday, setViewMode, openCreateForView, openSearch, leaveSearch, showEventModal, showTaskModal, detailPinned, enableCalendarTasks]);
+  }, [navigatePrev, navigateNext, goToToday, setViewMode, openCreateForView, openSearch, leaveSearch, showEventModal, showTaskModal, detailPinned, enableCalendarTasks, inFront, tasksSurface]);
 
   // The command palette's Calendar group, while this calendar is the one in
   // front (in the Pro shell: its focused tab).
@@ -1895,11 +2087,13 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     { mode: "tasks", key: "k" },
   ];
   // File > New event and New task in the desktop app's menus, from any app.
-  useAppCommands({
+  useAppCommands(tasksSurface ? {
+    "new-task": () => { if (enableCalendarTasks) openCreateTaskModal(); },
+  } : {
     "new-event": () => openCreateModal(),
     "new-task": () => { if (enableCalendarTasks) openCreateTaskModal(); },
     "import-calendar": () => { if (!demoMode) setShowImportModal(true); },
-  }, true);
+  }, tasksSurface ? inFront : true);
   // Its View menu's Day, Week, Month and Agenda, Go's Today and periods, and Edit > Search events.
   const viewFromMenu = (mode: CalendarViewMode) => () => { setMobileReturnToMonth(false); leaveSearch(); setViewMode(mode); };
   useDesktopCommands({
@@ -1922,10 +2116,13 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     "view.calendar.agenda": { enabled: true, checked: normalizedViewMode === "agenda" },
     "edit.search": normalizedViewMode !== "tasks",
     "file.newTask": enableCalendarTasks,
-    "file.importCalendar": !demoMode,
-  });
+    "file.importCalendar": !demoMode && !tasksSurface,
+  }, tasksSurface ? inFront : true);
 
-  useRegisterCommands(tSidebar("calendar"), [
+  useRegisterCommands(appName, tasksSurface ? [
+    { id: "new-task", label: t("events.new_task"), icon: ListTodo, shortcut: "n", run: openCreateTaskModal },
+    { id: "refresh", label: tCommon("refresh"), icon: RefreshCw, shortcut: "F5", run: () => { void refreshCalendar(); } },
+  ] : [
     { id: "new-event", label: t("events.new_event"), icon: Plus, shortcut: "n", run: () => openCreateModal() },
     { id: "new-task", label: t("events.new_task"), icon: ListTodo, run: openCreateTaskModal, when: () => enableCalendarTasks },
     { id: "search-events", label: t("search.title"), icon: Search, shortcut: "/", run: openSearch },
@@ -1941,7 +2138,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     { id: "import", label: t("toolbar.import"), icon: Upload, run: () => setShowImportModal(true), when: () => !demoMode },
     { id: "subscribe", label: t("toolbar.subscribe"), icon: Globe, run: () => setShowSubscriptionModal(true), when: () => canSubscribe },
     { id: "refresh", label: tCommon("refresh"), icon: RefreshCw, shortcut: "F5", run: () => { void refreshCalendar(); } },
-  ], isEmbedded ? isFocusedProTab : !proInterfaceActive);
+  ], inFront);
 
   const birthdayEvents = useMemo(() => {
     if (!showBirthdayCalendar || !dateRange) return [];
@@ -2029,19 +2226,29 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     (event: CalendarEvent) => getEventEditability(event, editabilityContext) === "editable",
     [editabilityContext],
   );
+  // An event the user can neither change nor answer can be copied into one
+  // of their calendars instead (#1513).
+  const canCopyToCalendar = useCallback(
+    (event: CalendarEvent) => writableCalendars.length > 0 && getEventEditability(event, editabilityContext) === "read-only",
+    [writableCalendars, editabilityContext],
+  );
 
   // Answering an invitation from the grid (pim-9), as the login the event is
   // in, the popover's way (handleRsvp: a series asks "this event or all").
-  const gridAnswerFor = useCallback((event: CalendarEvent) => {
+  // In a calendar of another person's or a group's account, for its owner
+  // as the popover offers it (#1760, lib/calendar-delegate.ts).
+  const accountOwners = useAccountOwners(client, allCalendars);
+  const gridAnswerFor = useCallback((event: CalendarEvent): AnswerTarget[] | null => {
     const emails = userEmailsFor(event);
-    if (!canUserRsvp(event, { ...editabilityContext, userCalendarAddresses: emails })) return null;
-    const participantId = getUserParticipantId(event, emails);
-    return participantId ? { participantId, status: event.participants?.[participantId]?.participationStatus ?? null } : null;
-  }, [userEmailsFor, editabilityContext]);
-  const handleRespondFromGrid = useCallback((event: CalendarEvent, status: CalendarParticipant['participationStatus']) => {
-    const answer = gridAnswerFor(event);
-    if (answer) void handleRsvp(event.id, answer.participantId, status);
-  }, [gridAnswerFor, handleRsvp]);
+    const canRsvpSelf = canUserRsvp(event, { ...editabilityContext, userCalendarAddresses: emails });
+    const calendar = allCalendars.find((c) => event.calendarIds?.[c.id]);
+    const owner = ownerOfCalendar(accountOwners, calendar);
+    const targets = gridAnswerTargets({ event, calendar, userEmails: emails, canRsvpSelf, owner, events, client });
+    return targets.length > 0 ? targets : null;
+  }, [userEmailsFor, editabilityContext, allCalendars, accountOwners, events, client]);
+  const handleRespondFromGrid = useCallback((target: AnswerTarget, status: RsvpStatus) => {
+    void handleRsvp(target.eventId, target.participantId, status, target.sentBy);
+  }, [handleRsvp]);
   const handleReplyEvent = useCallback((anchor: HTMLElement, event: CalendarEvent) => {
     closeDetail();
     // Nothing to answer here (no right to): the event's card says why.
@@ -2080,6 +2287,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     () => filterTasksForList(taskStore.tasks, hiddenTaskListIds, taskStore.filter).map((task) => task.id),
     [taskStore.tasks, hiddenTaskListIds, taskStore.filter],
   );
+  const taskPluginContext = useMemo(() => ({ taskIds: listedTaskIds }), [listedTaskIds]);
 
   // Tasks on the month, week and day grids follow the calendar filter like
   // the events do (#1107); tasks in task-only lists follow the task list tick.
@@ -2133,7 +2341,14 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
   // skeleton the server sent (components/boot-skeleton): the same markup, so
   // nothing moves while the sign-in is restored or the redirects decide.
   const skeletonText = calendarSkeletonText(t);
-  const skeleton = isEmbedded ? (
+  const tasksText = tasksSurface ? tasksSkeletonText(t, tSidebar) : undefined;
+  const skeleton = tasksSurface ? (isEmbedded ? (
+    <SkeletonRegion surface="tasks" label={skeletonLabels.label} className="flex flex-col h-full">
+      <TasksSkeletonBody embedded text={tasksText} />
+    </SkeletonRegion>
+  ) : (
+    <TasksSkeleton label={skeletonLabels.label} labels={skeletonLabels.labels} text={tasksText} />
+  )) : isEmbedded ? (
     <SkeletonRegion surface="calendar" label={skeletonLabels.label} className="flex flex-col h-full">
       <CalendarSkeletonBody embedded text={skeletonText} />
     </SkeletonRegion>
@@ -2149,6 +2364,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
     // The calendars are loading: the view's grid in the skeleton's shapes,
     // where the real one is about to be drawn.
     if (isLoading && calendars.length === 0) {
+      if (tasksSurface) return <TasksListSkeleton label={t("status.loading_calendars")} text={tasksText} />;
       return <CalendarViewSkeleton view={normalizedViewMode} label={t("status.loading_calendars")} text={skeletonText} />;
     }
 
@@ -2286,6 +2502,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
               onSetDue={handleSetTaskDue}
               moveLists={writableTaskCalendars}
               onMoveTask={handleMoveTask}
+              onAddSubtask={openCreateSubtaskModal}
               onQuickCreate={(title, due) => {
                 // Into the first task-only list, else the default calendar,
                 // else the first the user may write to (pim-8).
@@ -2305,13 +2522,16 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
               {taskStore.error === TASKS_LOAD_ERROR && (
                 <CalendarLoadErrorNotice what="tasks" onRetry={() => { if (client) void fetchTasksFn(client); }} />
               )}
-              <TaskToolbar
-                filter={taskStore.filter}
-                onFilterChange={taskStore.setFilter}
-                onCreateTask={openCreateTaskModal}
-                taskIds={listedTaskIds}
-                compact={isMobile}
-              />
+              {(!tasksSurface || isMobile) && (
+                <TaskToolbar
+                  filter={taskStore.filter}
+                  onFilterChange={taskStore.setFilter}
+                  onCreateTask={openCreateTaskModal}
+                  taskIds={listedTaskIds}
+                  compact={isMobile}
+                  showCreate={!tasksSurface}
+                />
+              )}
               {/* A plugin may draw the list itself (the calendar-task-view
                   slot), with Bulwark's list back while its frame is not
                   drawn; the toolbar above stays Bulwark's. */}
@@ -2335,7 +2555,10 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         {eventsLoadError && normalizedViewMode !== "tasks" && (
           <CalendarLoadErrorNotice onRetry={retryEventsLoad} />
         )}
-        {viewContent}
+        {/* Shared calendars draw their owner's answers (#1760). */}
+        <CalendarOwnersContext.Provider value={accountOwners}>
+          {viewContent}
+        </CalendarOwnersContext.Provider>
         {/* The first events: the grid is drawn already and they fill in on
             it, so this is said rather than shown (a dimmed grid with a
             spinner flashed between the skeleton and the events). */}
@@ -2388,8 +2611,8 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       onViewModeChange={(mode) => { setMobileReturnToMonth(false); leaveSearch(); setViewMode(mode); }}
       onCreateEvent={openCreateForView}
       createLabel={createLabel}
-      onImport={demoMode ? undefined : () => setShowImportModal(true)}
-      onSubscribe={canSubscribe ? () => setShowSubscriptionModal(true) : undefined}
+      onImport={demoMode || tasksSurface ? undefined : () => setShowImportModal(true)}
+      onSubscribe={canSubscribe && !tasksSurface ? () => setShowSubscriptionModal(true) : undefined}
       onRefresh={() => { void refreshCalendar(); }}
       onPrint={printOff ? undefined : () => { void requestPrint({ kind: "calendar-view" }); }}
       isMobile={isMobile}
@@ -2397,7 +2620,11 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       calendars={toolbarCalendars}
       selectedCalendarIds={shownCalendarIds}
       onToggleVisibility={toggleShownCalendar}
-      enableCalendarTasks={enableCalendarTasks}
+      // With Tasks as its own app the calendar offers its four views.
+      enableCalendarTasks={enableCalendarTasks && !tasksAppOn}
+      title={tasksSurface ? appName : undefined}
+      showViewSwitcher={!tasksSurface}
+      actions={tasksSurface && !isMobile ? <PluginActions surface="task-list-actions" context={taskPluginContext} /> : undefined}
       onMenuClick={isNarrow ? () => setNarrowSidebarOpen(true) : isMobile ? undefined : toggleSidebarCollapsed}
       sidebarOpen={isNarrow ? narrowSidebarOpen : !sidebarCollapsed}
       menuTogglesSidebar={!isNarrow}
@@ -2433,8 +2660,17 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         onCreateEvent={() => { setNarrowSidebarOpen(false); openCreateForView(); }}
         createLabel={createLabel}
         tourTarget={!isNarrow}
+        title={tasksSurface ? appName : undefined}
       />
-      <div className="flex-1 overflow-y-auto overflow-x-hidden py-3">
+      <div className={cn("flex-1 overflow-y-auto overflow-x-hidden", tasksSurface ? "py-1" : "py-3")}>
+      {tasksSurface ? (
+        <TasksSidebarFilters
+          tasks={taskStore.tasks}
+          hiddenTaskListIds={hiddenTaskListIds}
+          filter={taskStore.filter}
+          onFilterChange={(filter) => { setNarrowSidebarOpen(false); taskStore.setFilter(filter); }}
+        />
+      ) : (
       <div className="px-3">
       <MiniCalendar
         selectedDate={selectedDate}
@@ -2446,7 +2682,14 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         showWeekNumbers={showWeekNumbers}
       />
       </div>
+      )}
+      {!tasksSurface && (
+        <PendingInvitations userEmailsFor={userEmailsFor} onOpen={handlePendingOpen} onRespond={handlePendingRespond} />
+      )}
       <CalendarSidebarPanel
+        viewMode={normalizedViewMode}
+        // The rail has the Tasks app; the calendar's sidebar needs no way there.
+        showTasksEntry={!tasksSurface && !tasksAppOn}
         calendars={allCalendars}
         selectedCalendarIds={shownCalendarIds}
         onToggleVisibility={toggleShownCalendar}
@@ -2549,7 +2792,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
       )}
 
       {inlineApp && (
-        <InlineAppView apps={loadedApps} activeAppId={inlineApp!.id} onClose={closeInlineApp} className="flex-1" />
+        <InlineAppView app={inlineApp} onClose={closeInlineApp} className="flex-1" />
       )}
 
       {!inlineApp && (
@@ -2598,7 +2841,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         </>
       )}
 
-      <AppMain embedded={isEmbedded} label={tSidebar("calendar")} className="flex flex-col flex-1 min-w-0 min-h-0">
+      <AppMain embedded={isEmbedded} label={appName} className="flex flex-col flex-1 min-w-0 min-h-0">
         {calendarToolbar}
 
         {/* isolate keeps the views' sticky headers (z-50) below the toolbar's
@@ -2626,9 +2869,16 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
 
           {/* Desktop event panel: a sheet over the grid from the right, as
               on small screens, so the week keeps its width (pim-25). Above
-              the views' sticky headers (z-50) inside this isolated row. */}
+              the views' sticky headers (z-50) inside this isolated row.
+              Expanded (#1757), the same editor is a large dialog over the
+              views; only the frame changes, so the form keeps what it holds. */}
+          {!isMobile && showEventModal && eventEditorExpanded && (
+            <div aria-hidden="true" className="absolute inset-0 z-[55] bg-black/40" />
+          )}
           {!isMobile && showEventModal && (
-            <div data-testid="event-panel" data-end-sheet="" className="absolute inset-y-0 end-0 z-[55] w-[400px] max-w-full border-s border-border bg-background shadow-xl overflow-hidden">
+            <div data-testid="event-panel" data-end-sheet="" data-expanded={eventEditorExpanded || undefined} className={eventEditorExpanded
+              ? "absolute inset-0 z-[55] m-auto h-[min(56rem,calc(100%-2rem))] w-[min(48rem,calc(100%-2rem))] overflow-hidden rounded-lg border border-border bg-background shadow-2xl"
+              : "absolute inset-y-0 end-0 z-[55] w-[400px] max-w-full border-s border-border bg-background shadow-xl overflow-hidden"}>
               <EventModal
                 key={`${editEvent?.id ?? (copySource ? `copy:${copySource.id}` : 'new')}${modalStartsInEdit ? ':edit' : ''}`}
                 event={editEvent}
@@ -2652,6 +2902,9 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
                 isSubscriptionCalendar={isSubscriptionCalendar}
                 maxParticipants={maxParticipants}
                 isMobile={false}
+                expanded={eventEditorExpanded}
+                onToggleExpand={toggleEventEditorExpanded}
+                overlapEvents={visibleEvents}
               />
             </div>
           )}
@@ -2660,8 +2913,10 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
           {!isMobile && showTaskModal && (
             <div data-end-sheet="" className="w-[400px] border-s border-border flex-shrink-0 overflow-hidden">
               <TaskModal
-                key={editTask?.id ?? 'new-task'}
+                key={editTask?.id ?? (newTaskParent ? `new-subtask:${newTaskParent.id}` : 'new-task')}
                 task={editTask}
+                parentTask={newTaskParent}
+                onAddSubtask={openCreateSubtaskModal}
                 calendars={displayCalendars}
                 isSubscriptionCalendar={isSubscriptionCalendar}
                 onSave={handleSaveTask}
@@ -2724,14 +2979,34 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
           onDelete={() => handleDeleteContextMenu(eventContextMenu.data!)}
           onPrint={printOff ? undefined : () => { void requestPrint({ kind: "calendar-event", event: eventContextMenu.data! }); }}
           editable={canEditEvent(eventContextMenu.data)}
-          onRespond={gridAnswerFor(eventContextMenu.data) ? (status) => handleRespondFromGrid(eventContextMenu.data!, status) : undefined}
-          responseStatus={gridAnswerFor(eventContextMenu.data)?.status}
+          {...gridAnswerMenuProps(gridAnswerFor(eventContextMenu.data), handleRespondFromGrid)}
           answersOnly={answersOnlyMenu}
           overDialog={true}
           copyTo={answersOnlyMenu ? [] : copyTargetsOf(eventContextMenu.data).map((target) => ({
             address: accountAddress(target.account),
             onCopy: () => { void handleCopyToAccount(eventContextMenu.data!, target); },
           }))}
+          onCopyToCalendar={!answersOnlyMenu && canCopyToCalendar(eventContextMenu.data) ? () => {
+            const event = eventContextMenu.data!;
+            setCopyToCalendarEvent(event);
+          } : undefined}
+          onForward={!answersOnlyMenu && isForwardableMeeting(eventContextMenu.data) ? () => {
+            const event = eventContextMenu.data!;
+            // It goes to the mail page: an editor's unsaved changes are asked about first.
+            whenEditorsDiscarded(() => {
+              closeDetail();
+              void forwardInvitation(event);
+            });
+          } : undefined}
+        />
+      )}
+
+      {copyToCalendarEvent && (
+        <CopyToCalendarDialog
+          isOpen
+          calendars={writableCalendars}
+          onClose={() => setCopyToCalendarEvent(null)}
+          onCopy={(calendar) => { void handleCopyToCalendar(copyToCalendarEvent, calendar); }}
         />
       )}
 
@@ -2749,9 +3024,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
                 d.setHours(hour, 0, 0, 0);
                 // Explicit end so the modal keeps the clicked hour instead of
                 // applying its next-hour fallback for date-only defaults (#435).
-                const end = new Date(date);
-                end.setHours(hour + 1, 0, 0, 0);
-                openCreateModal(d, end);
+                openCreateModal(d, endAfterEventLength(d, defaultEventLength));
               } else {
                 const now = displayNow();
                 d.setHours(now.getHours() + 1, 0, 0, 0);
@@ -2827,6 +3100,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
           isSubscriptionCalendar={isSubscriptionCalendar}
           maxParticipants={maxParticipants}
           isMobile={true}
+          overlapEvents={visibleEvents}
         />
       )}
 
@@ -2840,8 +3114,10 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
           className={isPaneScoped ? "absolute inset-0 z-40 flex flex-col bg-background" : "fixed inset-0 z-50 flex flex-col bg-background pt-[var(--titlebar-inset)]"}
         >
           <TaskModal
-            key={editTask?.id ?? 'new-task'}
+            key={editTask?.id ?? (newTaskParent ? `new-subtask:${newTaskParent.id}` : 'new-task')}
             task={editTask}
+            parentTask={newTaskParent}
+            onAddSubtask={openCreateSubtaskModal}
             calendars={displayCalendars}
             isSubscriptionCalendar={isSubscriptionCalendar}
             onSave={handleSaveTask}
@@ -2907,7 +3183,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
         note={pendingScopeAction?.type === "delete" && pendingScopeAction.sendScheduling
           && userOrganizes(pendingScopeAction.event, userEmailsFor(pendingScopeAction.event))
           ? t("participants.cancel_notification")
-          : undefined}
+          : pendingScopeAction?.type === "edit" ? pendingScopeAction.note : undefined}
         eventTitle={pendingScopeAction?.event.title || t("events.no_title")}
         onSelect={handleScopeSelect}
         onClose={() => setPendingScopeAction(null)}
@@ -2931,7 +3207,7 @@ export function CalendarApp({ linkSegments: routeSegments }: CalendarAppProps = 
             kind="calendar"
             collectionName={shownName.calendar(cal)}
             shareWith={cal.shareWith}
-            ownAccountId={client.getAccountId()}
+            ownAccountId={cal.isShared && cal.accountId ? cal.accountId : client.getAccountId()}
             onShare={async (principalId, rights) => {
               await shareCalendar(client, cal.id, principalId, rights as CalendarRights | null);
             }}

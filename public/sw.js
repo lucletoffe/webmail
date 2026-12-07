@@ -29,6 +29,9 @@ function getBasePath() {
 }
 
 const BASE_PATH = getBasePath();
+// The status-bar mark of a notification. Android draws only its transparency,
+// so it is a cut-out, never the (often opaque) app icon (#915).
+const NOTIFICATION_BADGE = `${BASE_PATH}/api/notification-badge`;
 const MAILTO_CLIENTS = new Map();
 
 // The build this worker came with (the ?v= the page registered it with).
@@ -132,6 +135,23 @@ function staticPath(url) {
   return url.pathname === BASE_PATH + "/store-worker.js" || url.pathname.startsWith(BASE_PATH + "/sqlite3mc/");
 }
 
+/**
+ * Where a static file is kept: its address with every path segment encoded
+ * the way Next.js writes it into the page (encodeURIComponent per segment).
+ * The build's file list names /chunks/app/(main)/[locale]/page.js and the
+ * page loads /chunks/app/(main)/%5Blocale%5D/page.js; both land on one key.
+ */
+function staticKey(url) {
+  const path = url.pathname.split("/").map((segment) => {
+    try {
+      return encodeURIComponent(decodeURIComponent(segment));
+    } catch (_) {
+      return segment;
+    }
+  }).join("/");
+  return url.origin + path + url.search;
+}
+
 /** Where a page of the app is kept: its address without the query. */
 function documentKey(url) {
   return url.origin + url.pathname.replace(/\/+$/, "");
@@ -191,12 +211,13 @@ async function respondWithDocument(request) {
 }
 
 async function respondWithStatic(request) {
-  const hit = await caches.match(request.url);
+  const key = staticKey(new URL(request.url));
+  const hit = await caches.match(key);
   if (hit) return hit;
   const response = await fetch(request);
   if (response.ok && response.type === "basic") {
     const copy = response.clone();
-    caches.open(shellCacheFor(response)).then((cache) => cache.put(request.url, copy)).catch(() => {});
+    caches.open(shellCacheFor(response)).then((cache) => cache.put(key, copy)).catch(() => {});
   }
   return response;
 }
@@ -245,7 +266,7 @@ async function precacheShell(urls, buildId) {
         const url = new URL(u, self.location.origin);
         if (url.origin !== self.location.origin) return;
         const page = appPagePath(url) !== null && !staticPath(url);
-        const key = page ? documentKey(url) : url.href;
+        const key = page ? documentKey(url) : staticKey(url);
         if (await cache.match(key)) return;
         const response = await fetch(url.href, { credentials: "same-origin" });
         if (!response.ok || response.type !== "basic") return;
@@ -260,7 +281,14 @@ async function precacheShell(urls, buildId) {
         const target = new URL(response.url);
         if (!page || target.origin !== self.location.origin || appPagePath(target) === null || staticPath(target)) return;
         if (documentKey(target) === key) return;
-        await cache.put(documentKey(target), response);
+        // The fetched response is marked redirected, and a browser fails a
+        // navigation answered with one (net::ERR_FAILED): keep a fresh copy.
+        const kept = new Response(await response.blob(), {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        });
+        await cache.put(documentKey(target), kept);
         await cache.put(key, Response.redirect(target.href, 302));
       } catch (_) {
         // Fetched again when the page asks next time.
@@ -474,7 +502,47 @@ async function receiveShare(request) {
   }
 }
 
+/**
+ * The server pushes new mail only, so a message read in the app keeps its
+ * notification. The page's own Email/set that sets $seen tells the worker,
+ * which closes the account's notification standing for that message.
+ */
+function closeNotificationsOfReadMail(event) {
+  if (event.request.method !== "POST") return;
+  // JMAP calls alone: an upload or a share keeps its one copy of the file.
+  if (!(event.request.headers.get("content-type") || "").startsWith("application/json")) return;
+  let copy;
+  try {
+    copy = event.request.clone();
+  } catch (_) {
+    return;
+  }
+  event.waitUntil(copy.text().then(async (body) => {
+    if (!body.includes("Email/set") || !body.includes("$seen")) return;
+    const read = new Map();
+    for (const [method, args] of JSON.parse(body).methodCalls || []) {
+      if (method !== "Email/set" || !args || !args.update) continue;
+      for (const [id, patch] of Object.entries(args.update)) {
+        if (patch && (patch["keywords/$seen"] === true || (patch.keywords && patch.keywords.$seen === true))) {
+          if (!read.has(args.accountId)) read.set(args.accountId, new Set());
+          read.get(args.accountId).add(id);
+        }
+      }
+    }
+    if (read.size === 0) return;
+    for (const notification of await self.registration.getNotifications()) {
+      const data = notification.data || {};
+      const ids = read.get(data.accountId);
+      if (!ids || !String(notification.tag).startsWith("bulwark-mail:")) continue;
+      if ((Array.isArray(data.ids) ? data.ids : [data.emailId]).some((id) => ids.has(id))) notification.close();
+    }
+  }).catch(() => {
+    // Not a JMAP request, or nothing on screen to close.
+  }));
+}
+
 self.addEventListener("fetch", (event) => {
+  closeNotificationsOfReadMail(event);
   if (isShareTarget(event.request)) {
     event.respondWith(receiveShare(event.request));
     return;
@@ -627,6 +695,14 @@ async function handlePush(event) {
   const withNewMail = emailIds.length > 0 || !changed
     ? []
     : Object.keys(changed).filter((id) => changed[id] && typeof changed[id] === "object" && "EmailDelivery" in changed[id]);
+  // A state change that names no EmailDelivery is not new mail: a subscription
+  // the server filled in with every type (Stalwart before 1.0.3, #1650), or an
+  // older one with broader types. A failed preview would turn it into a
+  // generic "New mail" that rings, so it doesn't get that far.
+  if (changed && emailIds.length === 0 && withNewMail.length === 0) {
+    await showWithoutAlert("bulwark-mail:" + (named || "default"));
+    return;
+  }
   // Previews still on their way after their notification was shown.
   const lingering = [];
   // Side by side: each has its own preview deadline, and Safari wants the
@@ -641,7 +717,7 @@ async function handlePush(event) {
         body: "You have new mail",
         tag: "bulwark-mail:" + (accountId || "default"),
         icon: `${BASE_PATH}/api/pwa-icon/192`,
-        badge: `${BASE_PATH}/api/pwa-icon/192`,
+        badge: NOTIFICATION_BADGE,
         data: { kind: "mail-list", accountId },
       });
     }
@@ -656,7 +732,7 @@ async function notifyAccount(accountId, emailIds, accountLabel, lingering = []) 
   // state-change path, a junk delivery wakes us while an unread message we
   // already announced is still sitting in the Inbox - without this we would
   // re-buzz for that old message.
-  const notified = await readNotifiedIds(accountId, accountLabel);
+  let notified = await readNotifiedIds(accountId, accountLabel);
   const freshIds = emailIds.filter((id) => !notified.includes(id));
   const groupTag = "bulwark-mail:" + (accountId || "default");
   if (emailIds.length > 0 && freshIds.length === 0) {
@@ -682,15 +758,18 @@ async function notifyAccount(accountId, emailIds, accountLabel, lingering = []) 
   // No login in this browser could read the account, not even after the route
   // renewed its token: signed out, or the sign-in can't be renewed from here.
   let previewSignedOut = false;
-  // Locked: not a word about the message, so it isn't even looked up.
+  // Locked: not a word about the message. The route is still asked, with
+  // `locked=1` so it reads and sends nothing but ids: whether a team note woke
+  // us is all this worker takes from it then.
   const lockHidesContent = await appLockHidesContent();
-  if (!lockHidesContent) try {
+  try {
     const query = new URLSearchParams();
     if (accountId) query.set("accountId", accountId);
     // The relay record's label is the login that registered. Account and message
     // ids repeat across logins, and this tells them apart.
     if (accountLabel) query.set("login", accountLabel);
     if (freshIds.length > 0) query.set("emailId", freshIds[freshIds.length - 1]);
+    if (lockHidesContent) query.set("locked", "1");
     const qs = query.toString();
     const previewUrl = `${BASE_PATH}/api/push/preview${qs ? `?${qs}` : ""}`;
     // A notification shown more than 30 s after the push counts as a silent
@@ -735,6 +814,40 @@ async function notifyAccount(accountId, emailIds, accountLabel, lingering = []) 
     previewOk = false;
   }
 
+  // A team note (app/api/push/preview): one that mentions this login is told
+  // once, under a tag of its own; any other note has nothing to say. Each
+  // note wakes every member of the team on some servers.
+  const mention = previewOk && preview && preview.mention && typeof preview.mention.noteId === "string" && preview.mention.noteId
+    ? preview.mention
+    : null;
+  let mentionShown = false;
+  // Undo brings a deleted note back with a new id and the same Message-ID.
+  const mentionKeys = mention
+    ? [mention.noteId].concat(typeof mention.messageId === "string" && mention.messageId ? [`note:${mention.messageId}`] : [])
+    : [];
+  if (mention && !mentionKeys.some((key) => notified.includes(key))) {
+    const noteSlot = Number.isInteger(preview.slot) ? preview.slot : undefined;
+    const noteLogin = typeof preview.login === "string" ? preview.login : undefined;
+    await showMention(mention, !!preview.redacted || lockHidesContent, accountId, accountLabel, noteSlot, noteLogin);
+    notified = notified.concat(mentionKeys);
+    await writeNotifiedIds(accountId, accountLabel, notified.concat(freshIds));
+    mentionShown = true;
+  }
+  // Nothing more to say: a push has to end in a notification, and the mention was one.
+  const quiet = () => (mentionShown ? Promise.resolve() : showWithoutAlert(groupTag));
+  if (previewOk && preview && preview.skip === true) {
+    if (freshIds.length > 0 && !mentionShown) await writeNotifiedIds(accountId, accountLabel, notified.concat(freshIds));
+    await quiet();
+    return;
+  }
+  // Locked, mail is told of as it was before the worker asked: "New mail", with
+  // nothing from the answer.
+  if (lockHidesContent) {
+    preview = null;
+    previewOk = false;
+    previewSignedOut = false;
+  }
+
   const email = preview && preview.email ? preview.email : null;
   const unreadTotal = preview && typeof preview.unreadTotal === "number"
     ? preview.unreadTotal
@@ -746,6 +859,12 @@ async function notifyAccount(accountId, emailIds, accountLabel, lingering = []) 
   // notification must not land on whoever signed into the slot since.
   const login = preview && typeof preview.login === "string" ? preview.login : undefined;
 
+  // The installed app's icon follows this account's Inbox while no window is
+  // open to do it (#1516).
+  if (previewOk && preview && typeof preview.inboxUnread === "number") {
+    await queueAppBadgeStep(() => appBadgeFromPush(accountId, accountLabel, preview.inboxUnread));
+  }
+
   // Push subscription is scoped to EmailDelivery, but stragglers from the
   // older broader-types subscription, marking-as-read races and verification
   // pings can still wake us with no actual unread mail. When the preview API
@@ -753,7 +872,7 @@ async function notifyAccount(accountId, emailIds, accountLabel, lingering = []) 
   // failed (network/auth/server down) we cannot tell, so fall through to the
   // generic "New mail" toast rather than miss a real delivery.
   if (previewOk && !email && unreadTotal === 0) {
-    await showWithoutAlert(groupTag);
+    await quiet();
     return;
   }
 
@@ -761,7 +880,7 @@ async function notifyAccount(accountId, emailIds, accountLabel, lingering = []) 
   // message is one we already announced, so whatever woke us was not new
   // Inbox mail - typically a delivery into Junk or a Sieve-filed folder.
   if (emailIds.length === 0 && previewOk && email && notified.includes(email.id)) {
-    await showWithoutAlert(groupTag);
+    await quiet();
     return;
   }
 
@@ -821,7 +940,7 @@ async function notifyAccount(accountId, emailIds, accountLabel, lingering = []) 
     // Branded app icon via the PWA-icon endpoint (admin-configured, else the
     // built-in default). The static /icon-192x192.png ignored admin branding.
     icon: `${BASE_PATH}/api/pwa-icon/192`,
-    badge: `${BASE_PATH}/api/pwa-icon/192`,
+    badge: NOTIFICATION_BADGE,
     data,
     // Inside the quiet window, or with the sound setting off, the
     // notification still appears or updates, without a sound.
@@ -835,6 +954,41 @@ async function notifyAccount(accountId, emailIds, accountLabel, lingering = []) 
 }
 
 const NOTIFICATION_IDS_LIMIT = 100;
+
+/**
+ * "Mabel mentioned you in <subject>", or under "Push without sender and subject"
+ * (or with either missing) "You were mentioned in a team mailbox". Not part of
+ * the account's mail notification: a tag per note, and a click that opens the
+ * message the note is about, at the note.
+ */
+async function showMention(mention, redacted, accountId, accountLabel, slot, login) {
+  const { labels } = await readNotificationActionPrefs();
+  const from = typeof mention.from === "string" ? mention.from : "";
+  const subject = typeof mention.subject === "string" ? mention.subject : "";
+  const title = redacted || !from || !subject
+    ? labels.mentionedHidden
+    : labels.mentionedYou.replace(/\{(name|subject)\}/g, (_, key) => (key === "name" ? from : subject));
+  const audible = (await soundPreference()) && !(await withinQuietWindow(accountId));
+  await self.registration.showNotification(title, {
+    // Which login, as a mail notification's title says it.
+    body: accountLabel || "",
+    // Ids repeat across accounts and logins.
+    tag: `mention-${accountLabel || "default"}:${accountId || "default"}:${mention.noteId}`,
+    icon: `${BASE_PATH}/api/pwa-icon/192`,
+    badge: NOTIFICATION_BADGE,
+    data: {
+      kind: "mention",
+      noteId: mention.noteId,
+      emailId: typeof mention.emailId === "string" ? mention.emailId : undefined,
+      threadId: typeof mention.threadId === "string" ? mention.threadId : undefined,
+      accountId,
+      slot,
+      login,
+    },
+    renotify: audible,
+    silent: !audible,
+  });
+}
 
 /** The messages the account's notification on screen stands for. */
 async function idsOnScreen(groupTag) {
@@ -866,7 +1020,7 @@ const PREVIEW_LATE = Symbol("preview late");
 async function showWithoutAlert(groupTag) {
   const options = {
     icon: `${BASE_PATH}/api/pwa-icon/192`,
-    badge: `${BASE_PATH}/api/pwa-icon/192`,
+    badge: NOTIFICATION_BADGE,
     renotify: false,
     silent: true,
   };
@@ -1017,7 +1171,7 @@ async function closeMailNotifications() {
     const shown = await self.registration.getNotifications();
     for (const notification of shown) {
       const tag = typeof notification.tag === "string" ? notification.tag : "";
-      if (tag.startsWith("bulwark-mail:") || tag.startsWith("calendar-reminder:")) notification.close();
+      if (tag.startsWith("bulwark-mail:") || tag.startsWith("calendar-reminder:") || tag.startsWith("mention-")) notification.close();
     }
   } catch (_) {
     // Nothing more a worker can do.
@@ -1056,6 +1210,50 @@ async function appLockHidesContent() {
     // Can't tell: a generic notification loses little.
     return true;
   }
+}
+
+// ---- App badge (#1516) ----
+//
+// The page badges the installed app's icon with the unread count of the
+// inboxes it counts (components/favicon-badge.tsx) and leaves that number
+// here, with each login's share in it and the badge setting
+// (lib/app-badge-worker.ts). With no window open, a push for one of those
+// logins' own account replaces that login's share with its Inbox's unread
+// count now. Anything the page didn't count (another login while "count every
+// account" is off, a shared account, two logins with one user name) leaves
+// the badge as it is.
+
+function appBadgeKey() {
+  return `${self.location.origin}${BASE_PATH}/__push-state/app-badge`;
+}
+
+let appBadgeSteps = Promise.resolve();
+
+// One push can name several accounts; their updates must not overwrite each other.
+function queueAppBadgeStep(step) {
+  const run = appBadgeSteps.then(step);
+  appBadgeSteps = run.catch(() => {});
+  return run.catch(() => {});
+}
+
+async function appBadgeFromPush(accountId, accountLabel, inboxUnread) {
+  const nav = self.navigator;
+  if (!accountLabel || !nav || typeof nav.setAppBadge !== "function") return;
+  if (!Number.isInteger(inboxUnread) || inboxUnread < 0) return;
+  // An open window badges the icon itself, from counts it keeps live.
+  const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  if (open.length > 0) return;
+  const cache = await caches.open(PUSH_STATE_CACHE);
+  const res = await cache.match(appBadgeKey());
+  const state = res ? await res.json() : null;
+  if (!state || state.enabled !== true || !Number.isInteger(state.total)) return;
+  const entry = state.logins && state.logins[accountLabel];
+  if (!entry || entry.accountId !== accountId || !Number.isInteger(entry.unread)) return;
+  const total = Math.max(0, state.total - entry.unread + inboxUnread);
+  const next = { ...state, total, logins: { ...state.logins, [accountLabel]: { ...entry, unread: inboxUnread } } };
+  await cache.put(appBadgeKey(), new Response(JSON.stringify(next), { headers: { "Content-Type": "application/json" } }));
+  if (total > 0) await nav.setAppBadge(total);
+  else if (typeof nav.clearAppBadge === "function") await nav.clearAppBadge();
 }
 
 function lastAlertKey() {
@@ -1401,7 +1599,7 @@ async function showMailtoFocusNotification(state) {
       body: state.focusNotificationBody || "The request was opened in Bulwark. Click to bring it to the front.",
       tag: "bulwark-mailto-focus",
       icon: `${BASE_PATH}/api/pwa-icon/192`,
-      badge: `${BASE_PATH}/api/pwa-icon/192`,
+      badge: NOTIFICATION_BADGE,
       data: { kind: "protocol-mailto-focus" },
       renotify: true,
     });
@@ -1492,9 +1690,17 @@ function buildClickUrl(data, reply) {
   if (Number.isInteger(data.slot)) params.set("slot", String(data.slot));
   if (typeof data.accountId === "string" && data.accountId) params.set("owner", data.accountId);
   if (reply) params.set("reply", "1");
+  // A mention: the conversation opens at the note.
+  if (data.kind === "mention" && typeof data.noteId === "string" && data.noteId) params.set("note", data.noteId);
   // Not params.size: Safari before 17 (iOS 16.4+ web push) lacks it.
   const qs = params.toString();
   const targetQuery = qs ? `?${qs}` : "";
+  if (data.kind === "mention") {
+    // Without the message (its conversation wasn't found), the team's Inbox.
+    return typeof data.emailId === "string" && data.emailId
+      ? `${BASE_PATH}/mail/message/${encodeURIComponent(data.emailId)}${targetQuery}`
+      : `${BASE_PATH}/mail/folder/inbox${targetQuery}`;
+  }
   if (data.kind === "email" && data.emailId) {
     // Permalink (#733). Under NEXT_PUBLIC_LOCALE_PREFIX=always the proxy
     // redirects this to the localised path; the worker has no locale to add.
@@ -1598,6 +1804,9 @@ async function readNotificationActionPrefs() {
       markRead: labels.markRead || "Mark as read",
       reply: labels.reply || "Reply",
       replyPlaceholder: labels.replyPlaceholder || "Write a reply",
+      // Team notes: "{name}" and "{subject}" are filled in here.
+      mentionedYou: labels.mentionedYou || "{name} mentioned you in “{subject}”",
+      mentionedHidden: labels.mentionedHidden || "You were mentioned in a team mailbox",
     },
   };
 }

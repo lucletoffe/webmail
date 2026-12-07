@@ -31,6 +31,9 @@ import { toUnicodeEmail } from '@/lib/idn';
 import { getPlainTextSignature } from '@/lib/signature-utils';
 import { sortIdentities } from '@/lib/identity-order';
 import { useRestriction } from '@/hooks/use-restriction';
+import { ToggleSwitch } from '@/components/settings/settings-section';
+import { isReplyOnlyIdentity, setIdentityReplyOnly } from '@/lib/reply-only-identities';
+import { copySignatureToUsers, signatureFieldsOf, signatureSourceOf } from '@/lib/shared-signatures';
 
 interface IdentityFormData {
   name: string;
@@ -59,6 +62,15 @@ export function IdentityManagerModal({ isOpen, onClose }: IdentityManagerModalPr
   const _preferredPrimaryId = useIdentityStore((state) => state.preferredPrimaryId);
   const setPreferredPrimary = useIdentityStore((state) => state.setPreferredPrimary);
   const syncIdentities = useSyncIdentities();
+  // Addresses kept for replies only (#1673), per login like the default sender.
+  const loginId = useAccountStore((state) => state.activeAccountId);
+  const replyOnlyIdentities = useSettingsStore((state) => state.replyOnlyIdentities);
+  const signatureSources = useSettingsStore((state) => state.signatureSources);
+  const setReplyOnly = useCallback((identity: Identity, replyOnly: boolean) => {
+    if (!loginId) return;
+    const current = useSettingsStore.getState().replyOnlyIdentities;
+    useSettingsStore.getState().updateSetting('replyOnlyIdentities', setIdentityReplyOnly(current, loginId, identity.id, replyOnly));
+  }, [loginId]);
 
   const refreshIdentitiesFromServer = useRefreshIdentities();
 
@@ -152,6 +164,13 @@ export function IdentityManagerModal({ isOpen, onClose }: IdentityManagerModalPr
         htmlSignature: data.htmlSignature,
       });
       if (!saved) return;
+      // The addresses using this one's signature get the new one too (#1190).
+      if ('htmlSignature' in data || 'textSignature' in data) {
+        await copySignatureToUsers(client, identity, signatureFieldsOf({
+          htmlSignature: data.htmlSignature ?? null,
+          textSignature: data.textSignature ?? null,
+        }));
+      }
 
       await refreshIdentities();
       setEditingId(null);
@@ -193,18 +212,23 @@ export function IdentityManagerModal({ isOpen, onClose }: IdentityManagerModalPr
   }, [client, refreshIdentities, t, tAddr, tNotif, confirmDialog]);
 
   const handleSetPrimary = useCallback((identity: Identity) => {
-    setPreferredPrimary(identity.id);
     // Persist the choice per account in the synced settings store so it
     // survives clearing site data, follows the user across devices, and shows
     // up in exported settings (issue #507). JMAP identity ids are account-
     // scoped, so the default is keyed by the active account.
     const activeAccountId = useAccountStore.getState().activeAccountId;
+    setPreferredPrimary(identity.id, activeAccountId);
     if (activeAccountId) {
       const current = useSettingsStore.getState().preferredIdentityIds;
       useSettingsStore.getState().updateSetting('preferredIdentityIds', {
         ...current,
         [activeAccountId]: identity.id,
       });
+      // New mail goes out from the default address: it can't be for replies only.
+      const replyOnly = useSettingsStore.getState().replyOnlyIdentities;
+      if (isReplyOnlyIdentity(replyOnly, activeAccountId, identity.id)) {
+        useSettingsStore.getState().updateSetting('replyOnlyIdentities', setIdentityReplyOnly(replyOnly, activeAccountId, identity.id, false));
+      }
     }
     // Re-sort: move the preferred identity to the front
     const reordered = [identity, ...identities.filter((id) => id.id !== identity.id)];
@@ -266,6 +290,7 @@ export function IdentityManagerModal({ isOpen, onClose }: IdentityManagerModalPr
                     </h3>
                     <IdentityForm
                       identity={identity}
+                      signatureFrom={signatureSourceOf(signatureSources, loginId, identity.id, identities)}
                       onSave={(data) => handleUpdate(identity, data)}
                       onCancel={() => void cancelForm()}
                       onDirtyChange={setFormDirty}
@@ -345,6 +370,19 @@ export function IdentityManagerModal({ isOpen, onClose }: IdentityManagerModalPr
                         )}
                       </div>
                     </div>
+
+                    {/* Not for the default address, which new mail starts from. */}
+                    {loginId && identities.length > 1 && identities[0]?.id !== identity.id && (
+                      <div className="mt-3 flex items-center justify-between gap-3">
+                        <span className="text-sm text-muted-foreground">{tAddr('offer_new_mail')}</span>
+                        <ToggleSwitch
+                          checked={!isReplyOnlyIdentity(replyOnlyIdentities, loginId, identity.id)}
+                          onChange={(offered) => setReplyOnly(identity, !offered)}
+                          ariaLabel={tAddr('offer_new_mail_named', { address: toUnicodeEmail(identity.email) })}
+                          testId="identity-offer-new-mail"
+                        />
+                      </div>
+                    )}
 
                     {!identity.mayDelete && (
                       <p className="text-xs text-amber-600 dark:text-amber-400 mt-2 flex items-center gap-1">

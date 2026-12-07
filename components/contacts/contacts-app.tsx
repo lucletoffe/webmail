@@ -21,6 +21,7 @@ import { ContactImportDialog } from "@/components/contacts/contact-import-dialog
 import { ContactMergeDialog } from "@/components/contacts/contact-merge-dialog";
 import { ContactDuplicatesView } from "@/components/contacts/contact-duplicates-view";
 import { findDuplicateGroups, ownerKey, planMerge, type MergePlan } from "@/lib/contacts/merge";
+import { collectOrganizationNames } from "@/lib/contacts/organization-names";
 import { AddressBookPickerDialog } from "@/components/contacts/address-book-picker-dialog";
 import { DirectoryBrowser, directoryKey, filterDirectory } from "@/components/contacts/directory-browser";
 import { DirectoryEntryDetail } from "@/components/contacts/directory-entry-detail";
@@ -83,6 +84,7 @@ import {
   DirectoryListPrint,
 } from "@/components/contacts/contact-print-views";
 import { useCollectionNames } from "@/hooks/use-collection-names";
+import { contactKeywordNames } from "@/lib/contacts/keywords";
 
 type View =
   | "list"
@@ -122,7 +124,7 @@ function ContactsAppContent({ linkSegments: routeSegments }: ContactsAppProps = 
   useDesktopWindowName(tSidebar("contacts"), { withAccount: true });
   const contactsEnabled = usePolicyStore((s) => s.isFeatureEnabled('contactsEnabled'));
   const { client, isAuthenticated, logout, checkAuth, isLoading: authLoading } = useAuthStore();
-  const { showAppsModal, inlineApp, loadedApps, handleManageApps, handleInlineApp, closeInlineApp, closeAppsModal } = useSidebarApps();
+  const { showAppsModal, inlineApp, handleManageApps, handleInlineApp, closeInlineApp, closeAppsModal } = useSidebarApps();
   const [initialCheckDone, setInitialCheckDone] = useState(() => useAuthStore.getState().isAuthenticated && !!useAuthStore.getState().client);
   const { quota, isPushConnected } = useEmailStore();
   const {
@@ -449,19 +451,17 @@ function ContactsAppContent({ linkSegments: routeSegments }: ContactsAppProps = 
   const allKeywords = useMemo(() => {
     const kws = new Set<string>();
     for (const contact of individuals) {
-      if (!contact.keywords) continue;
-      for (const [kw, active] of Object.entries(contact.keywords)) {
-        if (active) kws.add(kw);
-      }
+      for (const kw of contactKeywordNames(contact.keywords)) kws.add(kw);
     }
     return Array.from(kws).sort((a, b) => a.localeCompare(b));
   }, [individuals]);
+  const allOrganizations = useMemo(() => collectOrganizationNames(individuals, locale), [individuals, locale]);
 
   // Contacts to display based on active category
   const displayedContacts = useMemo(() => {
     if (activeCategory === "all" || activeCategory === "directory") return individuals;
     if (activeCategory === "uncategorized") {
-      return individuals.filter(c => !c.keywords || Object.keys(c.keywords).filter(k => c.keywords![k]).length === 0);
+      return individuals.filter(c => contactKeywordNames(c.keywords).length === 0);
     }
     if ("addressBookId" in activeCategory) {
       const bookId = activeCategory.addressBookId;
@@ -646,6 +646,20 @@ function ContactsAppContent({ linkSegments: routeSegments }: ContactsAppProps = 
     clearSelection();
     setView("detail");
   };
+
+  // Takes one entry out of the card's Related Contacts, leaving the others.
+  const handleRemoveRelated = useCallback(async (contact: ContactCard, key: string) => {
+    const rest = { ...(contact.relatedTo ?? {}) };
+    delete rest[key];
+    const relatedTo = Object.keys(rest).length > 0 ? rest : undefined;
+    try {
+      if (supportsSync && client) await updateContact(client, contact.id, { relatedTo });
+      else await updateLocalContact(contact.id, { relatedTo });
+    } catch (error) {
+      console.error('Failed to remove the related contact:', error);
+      toast.error(t("toast.error_update"));
+    }
+  }, [supportsSync, client, updateContact, updateLocalContact, t]);
 
   const handleCreateNew = () => {
     setSelectedContact(null);
@@ -1143,7 +1157,7 @@ function ContactsAppContent({ linkSegments: routeSegments }: ContactsAppProps = 
     }
     switch (view) {
       case "create":
-        return <ContactForm addressBooks={addressBooks} allKeywords={allKeywords} defaultAddressBookId={defaultBookIdForCreate} prefill={createPrefill} onSave={handleSaveNew} onCancel={guard(handleCancel)} onDirtyChange={setEditorDirty} />;
+        return <ContactForm addressBooks={addressBooks} allKeywords={allKeywords} allOrganizations={allOrganizations} defaultAddressBookId={defaultBookIdForCreate} prefill={createPrefill} onSave={handleSaveNew} onCancel={guard(handleCancel)} onDirtyChange={setEditorDirty} />;
 
       case "edit":
         if (!selectedContact) return null;
@@ -1152,6 +1166,7 @@ function ContactsAppContent({ linkSegments: routeSegments }: ContactsAppProps = 
             contact={selectedContact}
             addressBooks={addressBooks}
             allKeywords={allKeywords}
+            allOrganizations={allOrganizations}
             onSave={handleSaveEdit}
             onCancel={guard(handleCancel)}
             onDirtyChange={setEditorDirty}
@@ -1288,6 +1303,8 @@ function ContactsAppContent({ linkSegments: routeSegments }: ContactsAppProps = 
             onMoveTo={selectedContact && canMoveContacts ? () => handleMoveContacts([selectedContact.id]) : undefined}
             onPrint={selectedContact && !printOff ? () => { void printContact(selectedContact); } : undefined}
             onOpenContact={handleSelectContact}
+            onOpenGroup={(groupId) => handleSelectCategory({ groupId })}
+            onRemoveRelated={selectedContact ? (key) => { void handleRemoveRelated(selectedContact, key); } : undefined}
             isMobile={isMobile}
             readOnly={selectedContact ? isContactReadOnly(selectedContact) : false}
           />
@@ -1445,7 +1462,7 @@ function ContactsAppContent({ linkSegments: routeSegments }: ContactsAppProps = 
 
       <div className="flex flex-col flex-1 min-w-0 min-h-0">
         {inlineApp && (
-          <InlineAppView apps={loadedApps} activeAppId={inlineApp!.id} onClose={closeInlineApp} />
+          <InlineAppView app={inlineApp} onClose={closeInlineApp} />
         )}
         {/* Holds the drawer in a Pro pane and clips it there when closed. */}
         <div className={cn("relative flex flex-1 min-h-0 overflow-hidden", inlineApp && "hidden")}>

@@ -53,7 +53,7 @@ export interface ReachableInput {
 }
 
 const BRANDING_KEYS = [
-  'faviconUrl', 'pwaIconUrl', 'pwaScreenshotMobileUrl', 'pwaScreenshotDesktopUrl',
+  'faviconUrl', 'pwaIconUrl', 'notificationBadgeUrl', 'pwaScreenshotMobileUrl', 'pwaScreenshotDesktopUrl',
   'appLogoLightUrl', 'appLogoDarkUrl', 'loginLogoLightUrl', 'loginLogoDarkUrl',
 ] as const;
 
@@ -73,8 +73,10 @@ export function listReachableHosts({ get, policy, env, buildRelayUrl = DEFAULT_R
   };
 
   add('JMAP server', get('jmapServerUrl'), 'JMAP_SERVER_URL', 'both');
+  if (get('jmapServerUrl')) add('JMAP server (internal)', get('jmapInternalServerUrl'), 'JMAP_INTERNAL_SERVER_URL', 'server');
   for (const server of parseJmapServers(get('jmapServers'))) {
     add('JMAP server', server.url, `JMAP_SERVERS (${server.label})`, 'both');
+    add('JMAP server (internal)', server.internalUrl, `JMAP_SERVERS (${server.label})`, 'server');
     add('OAuth issuer', server.oauth?.issuerUrl, `JMAP_SERVERS (${server.label})`, 'both');
     add('OAuth issuer', server.oauth?.endSessionUrl, `JMAP_SERVERS (${server.label})`, 'browser');
   }
@@ -104,6 +106,11 @@ export function listReachableHosts({ get, policy, env, buildRelayUrl = DEFAULT_R
     for (const origin of plugin.origins) add(`Plugin ${plugin.name}`, origin, "The plugin's admin page", 'server');
   }
   for (const app of policy.defaultSidebarApps ?? []) add('Sidebar app', app?.url, `Features and settings > Default sidebar apps (${app?.name ?? ''})`, 'browser');
+  for (const scope of policy.scopes ?? []) {
+    for (const app of scope?.policy?.defaultSidebarApps ?? []) {
+      add('Sidebar app', app?.url, `Features and settings > Default sidebar apps, ${scope.label} (${app?.name ?? ''})`, 'browser');
+    }
+  }
   add('Document editor (WOPI)', get('wopiClientUrl'), 'WOPI_CLIENT_URL', 'both');
   add('Translation (LibreTranslate)', env.LIBRETRANSLATE_URL, 'LIBRETRANSLATE_URL', 'server');
   // Only when an admin set it; browsers and this server send error reports there.

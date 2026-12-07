@@ -1,10 +1,12 @@
 import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
+import { flushSync } from 'react-dom';
 import type { Email, Mailbox, ThreadGroup } from '@/lib/jmap/types';
 import { resetActions, setActionDispatcher, setPluginActions } from '@/lib/plugin-sandbox/actions';
 import { clearOffers, offerSlots, slotProps } from '@/components/plugins/__tests__/fake-plugin-offer';
 import { requestPanel } from '@/lib/plugin-sandbox/panel-requests';
+import { setupQuoteCollapse } from '@/lib/quote-collapse';
 
 // Plugin surfaces of the open message: frames above the subject, under the
 // sender, between new text and quote, above a conversation; buttons in the
@@ -337,6 +339,45 @@ describe('reader-above-quote', () => {
     host.remove();
   });
 
+  it('keeps the above-quote plugin visible while a user folds and reopens an initially expanded quote', () => {
+    offerSlots('p1', ['reader-above-quote']);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const iframe = document.createElement('iframe');
+    host.appendChild(iframe);
+    const doc = iframe.contentDocument!;
+    doc.body.innerHTML = '<p>New text</p><div data-quoted-html style="display:flex">Old text</div><p id="after">New text below</p>';
+    expect(setupQuoteCollapse(doc, { show: 'Show quoted text', hide: 'Hide quoted text' })).toBe(true);
+    const button = doc.querySelector<HTMLLabelElement>('[data-quote-toggle]')!;
+    const display = (el: Element) => doc.defaultView!.getComputedStyle(el).display;
+    const quote = doc.querySelector<HTMLElement>('[data-quoted-html]')!;
+    expect(button.querySelector('input')!.checked).toBe(true);
+    expect(display(quote)).toBe('flex');
+
+    const { unmount } = render(
+      <ReaderAboveQuoteSlot root={doc.body} frame={iframe} extraProps={{ email: { id: 'e1' } }} />,
+      { container: host.appendChild(document.createElement('div')) },
+    );
+    const anchor = doc.querySelector(`[${QUOTE_ANCHOR_ATTR}]`)!;
+    expect(anchor.nextElementSibling).toBe(button);
+    const pluginFrame = screen.getByTestId('slot-reader-above-quote');
+    expect(pluginFrame).toBeVisible();
+
+    act(() => { button.click(); });
+    expect(display(quote)).toBe('none');
+    expect(doc.getElementById('after')).toBeVisible();
+    expect(pluginFrame).toBeVisible();
+    expect(anchor.isConnected).toBe(true);
+
+    act(() => { button.click(); });
+    expect(display(quote)).toBe('flex');
+    expect(pluginFrame).toBeVisible();
+    expect(doc.querySelectorAll(`[${QUOTE_ANCHOR_ATTR}]`)).toHaveLength(1);
+    unmount();
+    expect(doc.querySelector(`[${QUOTE_ANCHOR_ATTR}]`)).toBeNull();
+    host.remove();
+  });
+
   it('shows in a conversation message on phones too', () => {
     offerSlots('p1', ['reader-above-quote']);
     const email = textMail(REPLY, { keywords: {} } as Partial<Email>);
@@ -425,6 +466,21 @@ describe('reader surfaces in the phone conversation view', () => {
     render(<ThreadConversationView thread={thread} emails={conversation} onBack={() => {}} mailboxRole="junk" />);
     const more = screen.queryAllByRole('button', { name: 'more_actions' });
     for (const button of more) fireEvent.click(button);
+    expect(screen.queryByRole('menuitem', { name: 'Translate' })).toBeNull();
+  });
+
+  it('runs a plugin action from the message menu when a tap renders between the click\'s capture and bubble', async () => {
+    act(() => setPluginActions('p', 'Translator', 'reader-actions', [{ id: 'translate', label: 'Translate', mailboxRoles: ['inbox'] }]));
+    render(<ThreadConversationView thread={thread} emails={conversation} onBack={() => {}} mailboxRole="inbox" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'more_actions' }));
+    const item = await screen.findByRole('menuitem', { name: 'Translate' });
+    // A real tap lets React render between the capture and bubble phases
+    // (a microtask checkpoint between listeners); flushSync at the target
+    // does the same here. A menu closed in the capture phase is gone by then.
+    item.addEventListener('click', () => flushSync(() => {}), { capture: true });
+    await act(async () => { item.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
+    expect(dispatch).toHaveBeenCalledWith('p', 'reader-actions', 'translate', { emailId: 'm2' });
     expect(screen.queryByRole('menuitem', { name: 'Translate' })).toBeNull();
   });
 });

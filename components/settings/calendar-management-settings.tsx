@@ -8,8 +8,9 @@ import type { Calendar, CalendarComponentType } from '@/lib/jmap/types';
 import { useAuthStore } from '@/stores/auth-store';
 import { getActiveAccountSlotHeaders } from '@/lib/auth/active-account-slot';
 import { toast } from '@/stores/toast-store';
-import { SettingsSection } from './settings-section';
-import { Plus, Pencil, Trash2, Calendar as CalendarIcon, Copy, Link, Upload, Globe, RefreshCw, Eraser, Users, Bell, ArrowUp, ArrowDown, GripVertical, MoreVertical } from '@/components/icons';
+import { SettingsSection, SettingItem, ToggleSwitch } from './settings-section';
+import { Plus, Pencil, Trash2, Calendar as CalendarIcon, Copy, Link, Upload, Globe, RefreshCw, Eraser, Users, Bell, ArrowUp, ArrowDown, GripVertical, MoreVertical, Eye, EyeOff } from '@/components/icons';
+import { usePolicyStore } from '@/stores/policy-store';
 import { IconButton } from '@/components/ui/icon-button';
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu';
 import { useContextMenu } from '@/hooks/use-context-menu';
@@ -24,6 +25,7 @@ import { ICalSubscriptionModal } from '@/components/calendar/ical-subscription-m
 import { useSettingsStore } from '@/stores/settings-store';
 import { useManagedAccountStore } from '@/stores/managed-account-store';
 import { useAccountStore } from '@/stores/account-store';
+import { mailServerKey } from '@/lib/offline/state';
 import { groupCalendarsByAccount, type CalendarGroup } from '@/lib/calendar-targets';
 import { useProMultiAccountCalendars } from '@/hooks/use-pro-multi-account-calendars';
 import { apiFetch } from '@/lib/browser-navigation';
@@ -322,6 +324,10 @@ export function CalendarManagementSettings() {
   const timeFormat = useSettingsStore((s) => s.timeFormat);
   const sharedCalendarColors = useSettingsStore((s) => s.sharedCalendarColors);
   const setSharedCalendarColor = useSettingsStore((s) => s.setSharedCalendarColor);
+  const hideUnsubscribedCalendars = useSettingsStore((s) => s.hideUnsubscribedCalendars);
+  const updateSetting = useSettingsStore((s) => s.updateSetting);
+  const setCalendarSubscribed = useCalendarStore((s) => s.setCalendarSubscribed);
+  const { isSettingHidden, isSettingLocked } = usePolicyStore();
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const { contextMenu, openContextMenu, openContextMenuFrom, closeContextMenu, menuRef } = useContextMenu<Calendar>();
@@ -330,17 +336,28 @@ export function CalendarManagementSettings() {
   // The demo has no server to import into or subscribe from, as in Calendar.
   const { demoMode } = useConfig();
 
-  const listedCalendars = calendars
-    .filter(cal => !isSubscriptionCalendar(cal.id))
-    .filter(cal => !managedAccountId || cal.accountId === managedAccountId);
-  // Only the user's own calendars are offered for reordering; a shared
-  // calendar's order is left to its owner.
-  const orderableCalendars = listedCalendars.filter(cal => !cal.isShared);
-
   // Principal ids belong to one server: only calendars of the account
   // `client` talks to get their recipients named.
   const activeLocalAccountId = useAccountStore((s) => s.activeAccountId);
   const localAccounts = useAccountStore((s) => s.accounts);
+
+  // A managed account is on the server of the login it is managed from:
+  // account ids repeat across servers, so another server's calendars under
+  // the same id stay out (#1676).
+  const serverOfLogin = (localAccountId: string | undefined) => {
+    const url = localAccounts.find((a) => a.id === localAccountId)?.serverUrl;
+    return url ? mailServerKey(url) : null;
+  };
+  const managedServer = managedAccountId ? serverOfLogin(activeLocalAccountId ?? undefined) : null;
+  const listedCalendars = calendars
+    .filter(cal => !isSubscriptionCalendar(cal.id))
+    .filter(cal => !managedAccountId || (
+      cal.accountId === managedAccountId
+      && (!cal.localAccountId || !managedServer || serverOfLogin(cal.localAccountId) === managedServer)
+    ));
+  // Only the user's own calendars are offered for reordering; a shared
+  // calendar's order is left to its owner.
+  const orderableCalendars = listedCalendars.filter(cal => !cal.isShared);
 
   // The user's own calendars under each login's address when several are
   // signed in (pim-p2-3), then each shared account's under its name, as in
@@ -652,7 +669,17 @@ export function CalendarManagementSettings() {
   // from there) and a ⋮ with the rest; right-click opens the same menu.
   // Seven icons on hover hid what they did (pim-20).
   const canEditAlerts = (cal: Calendar) => !cal.isShared;
-  const canShareCalendar = (cal: Calendar) => !!cal.myRights?.mayShare && !cal.isShared && !isSubscriptionCalendar(cal.id);
+  // Subscribing to a calendar shared with the user shows it in Calendar while
+  // unsubscribed ones are hidden; the choice is kept on the server (#1731).
+  const canToggleSubscribed = (cal: Calendar) => hideUnsubscribedCalendars && !!cal.isShared;
+  const toggleSubscribed = (cal: Calendar) => {
+    if (!client) return;
+    setCalendarSubscribed(client, cal.id, cal.isSubscribed === false).catch(() => {
+      toast.error(t('error_subscription'));
+    });
+  };
+  // Shared calendars too, when the owner gave the user the share right (#1939).
+  const canShareCalendar = (cal: Calendar) => cal.myRights?.mayShare === true && !isSubscriptionCalendar(cal.id);
   const calendarActions = (cal: Calendar) => {
     const actions: Array<{ id: string; label: string; icon: typeof Pencil; run: () => void; destructive?: boolean }> = [
       { id: 'clear', label: tUx('clear_all_events'), icon: Eraser, run: () => setClearingId(cal.id), destructive: true },
@@ -675,6 +702,13 @@ export function CalendarManagementSettings() {
     return (
       <ContextMenu ref={menuRef} isOpen={contextMenu.isOpen} position={contextMenu.position} onClose={closeContextMenu}>
         <ContextMenuItem icon={Pencil} label={tUx('edit_calendar')} onClick={run(() => setEditingId(cal.id))} />
+        {canToggleSubscribed(cal) && (
+          <ContextMenuItem
+            icon={cal.isSubscribed === false ? Eye : EyeOff}
+            label={cal.isSubscribed === false ? t('subscribe') : t('unsubscribe')}
+            onClick={run(() => toggleSubscribed(cal))}
+          />
+        )}
         {/* Without a mouse there is no drag: the order changes from here. */}
         {siblings.length > 1 && (
           <>
@@ -694,6 +728,18 @@ export function CalendarManagementSettings() {
   return (
     <SettingsSection id="calendars" title={t('title')} description={touch ? t('description_touch') : t('description')}>
       {renderRowMenu()}
+      {!managedAccountId && !isSettingHidden('hideUnsubscribedCalendars') && (
+        <SettingItem
+          label={t('hide_unsubscribed.label')}
+          description={t('hide_unsubscribed.description')}
+          locked={isSettingLocked('hideUnsubscribedCalendars')}
+        >
+          <ToggleSwitch
+            checked={hideUnsubscribedCalendars}
+            onChange={(v) => updateSetting('hideUnsubscribedCalendars', v)}
+          />
+        </SettingItem>
+      )}
       <div className="space-y-2">
         {calendarGroups.map((group) => (
           <div key={group.key || 'own'} className="space-y-2" data-testid="calendar-settings-group">
@@ -820,7 +866,14 @@ export function CalendarManagementSettings() {
               <CalendarIcon className="w-4 h-4 text-muted-foreground flex-shrink-0" />
 
               <div className="flex-1 min-w-0">
-                <span id={`calendar-name-${cal.id}`} className="text-sm font-medium truncate block" title={calName(cal)} dir="auto">{calName(cal)}</span>
+                <span
+                  id={`calendar-name-${cal.id}`}
+                  className={cn("text-sm font-medium truncate block", canToggleSubscribed(cal) && cal.isSubscribed === false && "text-muted-foreground")}
+                  title={calName(cal)}
+                  dir="auto"
+                >
+                  {calName(cal)}
+                </span>
               </div>
 
               {cal.isDefault && (
@@ -849,6 +902,18 @@ export function CalendarManagementSettings() {
                 );
               })()}
 
+              {/* Phone: in the ⋮, the row has no room for it. */}
+              {canToggleSubscribed(cal) && (
+                <IconButton
+                  label={cal.isSubscribed === false
+                    ? t('subscribe_named', { name: calName(cal) })
+                    : t('unsubscribe_named', { name: calName(cal) })}
+                  onClick={() => toggleSubscribed(cal)}
+                  className="hidden sm:inline-flex flex-shrink-0 text-muted-foreground"
+                >
+                  {cal.isSubscribed === false ? <EyeOff /> : <Eye />}
+                </IconButton>
+              )}
               <button
                 type="button"
                 onClick={() => setEditingId(cal.id)}
@@ -1079,7 +1144,7 @@ export function CalendarManagementSettings() {
             kind="calendar"
             collectionName={calName(cal)}
             shareWith={cal.shareWith}
-            ownAccountId={client.getAccountId()}
+            ownAccountId={cal.isShared && cal.accountId ? cal.accountId : client.getAccountId()}
             onShare={async (principalId, rights) => {
               await shareCalendar(client, cal.id, principalId, rights as CalendarRights | null);
             }}

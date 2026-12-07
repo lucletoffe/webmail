@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { mergeOnWriteStorage } from '@/lib/merge-on-write-storage';
 import type { CalendarEventUpdateOptions, IJMAPClient } from '@/lib/jmap/client-interface';
 import type { Calendar, CalendarEvent, CalendarParticipant, CalendarParticipantIdentity, CalendarRights, CreateCalendarOptions } from '@/lib/jmap/types';
 import { debug } from '@/lib/debug';
@@ -37,6 +38,7 @@ import { explainServerAuthError } from '@/lib/server-auth-status';
 import { BIRTHDAY_CALENDAR_ID } from '@/lib/birthday-calendar';
 import { sortCalendars, sortOrderUpdates } from '@/lib/calendar-sort';
 import { getClientByLocalAccountId } from './client-registry';
+import { mailServerKey } from '@/lib/offline/state';
 import { calendarHooks } from '@/lib/plugin-hooks';
 import { eventToView } from '@/lib/plugin-projection';
 import {
@@ -45,7 +47,10 @@ import {
   mergeSyncedSubscriptions,
   subscriptionOwnerFor,
 } from '@/lib/calendar-subscription-sync';
-import { registerCalendarSubscriptionSyncBridge } from './settings-store';
+import { isSettingsLoadSettled, noteCalendarViewChange, onSettingsLoadSettled, registerCalendarSubscriptionSyncBridge, registerCalendarViewSyncBridge, useSettingsStore } from './settings-store';
+import { applyVisibilityChoices, choicesFromLocalSelection, visibilityKeyOf, withVisibilityChoice } from '@/lib/calendar-visibility';
+import { generateAccountId } from '@/lib/account-utils';
+import { noteRefreshed, oneTabChecks, refreshedInAnyTab } from '@/lib/ical-subscription-refresh';
 import { currentStoreEpoch } from '@/lib/store-epoch';
 import { isCalendarEventArray, isFetchRange, isPartialCalendarEvent } from '@/lib/plugin-calendar-hooks';
 import { sentByPatchValue } from '@/lib/calendar-delegate';
@@ -484,27 +489,34 @@ async function destroyBrowserOccurrence(
 // positional and reshuffle whenever a series' overrides change, so after
 // mutating an occurrence (or a base event with occurrences in view) the
 // visible range is reloaded to pick up the new ids; the optimistic store
-// update stays in place until then. Concurrent callers share one fetch.
-let refetchVisibleRange: (() => Promise<void>) | null = null;
-let refetchVisibleRangeInFlight: Promise<void> | null = null;
+// update stays in place until then. Only the account written to is
+// reloaded: a reload of every calendar shared with the user took seconds
+// after each save (#1857). Concurrent callers for one account share a fetch.
+let refetchVisibleRange: ((accountId: string | undefined) => Promise<void>) | null = null;
+let refetchVisibleRangeInFlight: { accountId: string | undefined; promise: Promise<void> } | null = null;
 
 // Range loads overlap when the view moves on while one is still out. Only the
 // latest writes the store - its events, its range and whether it failed; an
 // earlier one that finishes after it, well or not, is dropped.
 let rangeLoadSeq = 0;
 
-async function refetchAfterOccurrenceMutation(): Promise<void> {
+/** `accountId`: the JMAP account the change was written to (undefined: the own one). */
+async function refetchAfterOccurrenceMutation(accountId: string | undefined): Promise<void> {
   if (!refetchVisibleRange) return;
-  if (!refetchVisibleRangeInFlight) {
-    refetchVisibleRangeInFlight = refetchVisibleRange()
-      .catch((error) => {
-        debug.error('Failed to refresh events after an occurrence change:', error);
-      })
-      .finally(() => {
-        refetchVisibleRangeInFlight = null;
-      });
+  if (!refetchVisibleRangeInFlight || refetchVisibleRangeInFlight.accountId !== accountId) {
+    const inFlight: { accountId: string | undefined; promise: Promise<void> } = {
+      accountId,
+      promise: refetchVisibleRange(accountId)
+        .catch((error) => {
+          debug.error('Failed to refresh events after an occurrence change:', error);
+        })
+        .finally(() => {
+          if (refetchVisibleRangeInFlight === inFlight) refetchVisibleRangeInFlight = null;
+        }),
+    };
+    refetchVisibleRangeInFlight = inFlight;
   }
-  await refetchVisibleRangeInFlight;
+  await refetchVisibleRangeInFlight.promise;
 }
 
 /**
@@ -601,6 +613,46 @@ function withNewCalendars(
   };
 }
 
+/**
+ * The login whose calendars carry no `<login>::` prefix: the one a
+ * single-login load was for. Their shown/hidden choices are kept under it
+ * (lib/calendar-visibility).
+ */
+let unprefixedLogin: string | null = null;
+
+function loginOfClient(client: Partial<Pick<IJMAPClient, 'getUsername' | 'getServerUrl'>>): string | null {
+  try {
+    const username = client.getUsername?.();
+    const serverUrl = client.getServerUrl?.();
+    return username && serverUrl ? generateAccountId(username, serverUrl) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `selection` with the shown/hidden choices synced with the settings (#1845). */
+function withSyncedVisibility(selection: string[], calendars: Calendar[]): string[] {
+  return applyVisibilityChoices(selection, calendars, useSettingsStore.getState().calendarVisibility, unprefixedLogin);
+}
+
+/**
+ * Before the choices were synced, the calendars a browser hid were kept in
+ * that browser only. Once a login's synced settings are loaded and have no
+ * choices for it, the calendars this browser hides become its choices, so
+ * they survive the next sign-out and reach the login's other browsers.
+ */
+function migrateLocalVisibility(): void {
+  const { calendars, selectedCalendarIds, knownCalendarIds, calendarSelectionChosen } = useCalendarStore.getState();
+  if (!calendarSelectionChosen || !knownCalendarIds || calendars.length === 0) return;
+  const settled = calendars.filter((calendar) => {
+    const at = visibilityKeyOf(calendar, unprefixedLogin);
+    return !!at && isSettingsLoadSettled(at.login);
+  });
+  const settings = useSettingsStore.getState();
+  const next = choicesFromLocalSelection(settings.calendarVisibility, selectedCalendarIds, knownCalendarIds, settled, unprefixedLogin);
+  if (next !== settings.calendarVisibility) settings.updateSetting('calendarVisibility', next);
+}
+
 // In-flight refresh dedup. Concurrent callers (auto-interval +
 // manual refresh, two account-switch reloads, etc.) share the same
 // promise instead of double-fetching and racing the diff/import phase.
@@ -611,13 +663,37 @@ const subscriptionsBeingAdded = new Set<string>();
 /**
  * A calendar one login sees as shared that another signed-in login owns
  * shows once, under its owner (pim-12): listed twice, each of its events
- * showed twice in the grid.
+ * showed twice in the grid. One shared with several signed-in logins and
+ * owned by none (a group's calendar, #1676) shows once, under the first of
+ * them, and is changed through that login. `serverOf` names a calendar's
+ * server: account ids repeat across servers.
  */
-function withoutOwnedElsewhere(calendars: Calendar[]): Calendar[] {
-  const owned = new Set(calendars
-    .filter((c) => !c.isShared && c.accountId)
-    .map((c) => `${c.accountId}|${c.accountName ?? ''}|${c.originalId ?? c.id}`));
-  return calendars.filter((c) => !c.isShared || !owned.has(`${c.accountId}|${c.accountName ?? ''}|${c.originalId ?? c.id}`));
+function withoutOwnedElsewhere(calendars: Calendar[], serverOf: (calendar: Calendar) => string = () => ''): Calendar[] {
+  const key = (c: Calendar) => `${serverOf(c)}|${c.accountId}|${c.accountName ?? ''}|${c.originalId ?? c.id}`;
+  const owned = new Set(calendars.filter((c) => !c.isShared && c.accountId).map(key));
+  const sharedSeen = new Set<string>();
+  return calendars.filter((c) => {
+    if (!c.isShared) return true;
+    if (!c.accountId) return true;
+    const k = key(c);
+    if (owned.has(k) || sharedSeen.has(k)) return false;
+    sharedSeen.add(k);
+    return true;
+  });
+}
+
+// Ids of the calendars withoutOwnedElsewhere left out of the last load of
+// several logins. Their events are the kept calendar's events as another
+// login sees them, so they stay out of the store too: the grid hides them
+// with the calendar, but reminders and search read every event.
+let duplicateCalendarIds = new Set<string>();
+
+function withoutDuplicateCalendarEvents(events: CalendarEvent[]): CalendarEvent[] {
+  if (duplicateCalendarIds.size === 0) return events;
+  return events.filter((event) => {
+    const ids = Object.keys(event.calendarIds ?? {});
+    return ids.length === 0 || ids.some((id) => !duplicateCalendarIds.has(id));
+  });
 }
 
 // Each calendar list load gets a number: only the latest one's answer is
@@ -898,6 +974,12 @@ export interface CalendarAccountClient {
 export interface FetchEventsOptions {
   /** Reload without flipping `isLoadingEvents` (background refresh after a mutation). */
   silent?: boolean;
+  /**
+   * Reload only these accounts' events and keep the others' (a push named
+   * them as changed). The whole range is loaded again while the calendar
+   * shows several logins or a plugin edits the loaded events.
+   */
+  accountIds?: readonly string[];
 }
 
 interface CalendarStore {
@@ -964,15 +1046,22 @@ interface CalendarStore {
    * Create `events` in the calendar, linking those whose UID the account
    * already has; resolves to how many were created or linked, or null when a
    * plugin stopped the import. With `throwIfNoneImported`, rejects with the
-   * server's first refusal (its SetError type kept) when none was.
+   * server's first refusal (its SetError type kept) when none was. With
+   * `sendSchedulingMessages`, the server sends the iTIP messages the new
+   * events call for (joining a forwarded invitation sends the REPLY).
    */
   importEvents: (
     client: IJMAPClient,
     events: Partial<CalendarEvent>[],
     calendarId: string,
-    options?: { throwIfNoneImported?: boolean },
+    options?: { throwIfNoneImported?: boolean; sendSchedulingMessages?: boolean },
   ) => Promise<number | null>;
   updateCalendar: (client: IJMAPClient, calendarId: string, updates: Partial<Calendar>) => Promise<void>;
+  /**
+   * Subscribe to a calendar shared with the user, or unsubscribe (JMAP
+   * isSubscribed, #1731). Shown at once, undone if the server says no.
+   */
+  setCalendarSubscribed: (client: IJMAPClient, calendarId: string, isSubscribed: boolean) => Promise<void>;
   /** Store `orderedIds` in that order by renumbering their sortOrder. */
   reorderCalendars: (client: IJMAPClient, orderedIds: string[]) => Promise<void>;
   setDefaultCalendar: (client: IJMAPClient, calendarId: string) => Promise<void>;
@@ -981,7 +1070,14 @@ interface CalendarStore {
   removeCalendar: (client: IJMAPClient, calendarId: string) => Promise<void>;
   clearCalendarEvents: (client: IJMAPClient, calendarId: string) => Promise<number>;
   setSelectedDate: (date: Date) => void;
+  /** The view picked by the user, kept as their calendar view. */
   setViewMode: (mode: CalendarViewMode) => void;
+  /**
+   * Shows a view in this tab without keeping it as the user's view: a link
+   * like /calendar/month/<date> (one a restored tab reloads with too) must not
+   * replace the view picked since (#1727).
+   */
+  showViewMode: (mode: CalendarViewMode) => void;
   toggleCalendarVisibility: (calendarId: string) => void;
   /**
    * Task lists the tasks view leaves out. The tasks view filters by these,
@@ -1066,6 +1162,11 @@ async function pluginFetchRange(start: string, end: string): Promise<{ start: st
   return { start, end };
 }
 
+// Several tabs share calendar-storage, and each writes its whole copy on any
+// change: a tab still on month put month back over the week picked in another
+// tab at its next event load (#1727).
+const calendarStorage = mergeOnWriteStorage<Partial<CalendarStore>>();
+
 export const useCalendarStore = create<CalendarStore>()(
   persist(
     (set, get) => ({
@@ -1125,25 +1226,29 @@ export const useCalendarStore = create<CalendarStore>()(
           const defaultSelected = calendars.filter(c => !c.isTasksOnly).map(c => c.id);
           // Shared calendars' ids are `<accountId>:<id>` (getAllCalendars).
           const unloadedPrefixes = failedAccountIds.map((accountId) => `${accountId}:`);
+          unprefixedLogin = loginOfClient(client);
+          const selection = withNewCalendars(
+            selectionAfterFetch(
+              get().selectedCalendarIds,
+              calendars,
+              defaultSelected,
+              unloadedPrefixes,
+              undefined,
+              get().calendarSelectionChosen,
+            ),
+            get().knownCalendarIds,
+            calendars,
+            defaultSelected,
+            unloadedPrefixes,
+          );
           set({
             calendars,
             taskCalendarKinds,
             isLoading: false,
-            ...withNewCalendars(
-              selectionAfterFetch(
-                get().selectedCalendarIds,
-                calendars,
-                defaultSelected,
-                unloadedPrefixes,
-                undefined,
-                get().calendarSelectionChosen,
-              ),
-              get().knownCalendarIds,
-              calendars,
-              defaultSelected,
-              unloadedPrefixes,
-            ),
+            ...selection,
+            selectedCalendarIds: withSyncedVisibility(selection.selectedCalendarIds, calendars),
           });
+          migrateLocalVisibility();
         } catch (error) {
           if (currentStoreEpoch() !== epoch) return;
           debug.error('Failed to fetch calendars:', error);
@@ -1155,16 +1260,27 @@ export const useCalendarStore = create<CalendarStore>()(
         const merged = get().accountClients;
         if (merged) return get().fetchAllAccountsEvents(merged, start, end, options);
         const epoch = currentStoreEpoch();
-        refetchVisibleRange = () => get().fetchEvents(client, start, end, { silent: true });
+        refetchVisibleRange = async (accountId) => get().fetchEvents(client, start, end, {
+          silent: true,
+          accountIds: [accountId ?? client.getCalendarsAccountId()],
+        });
+        // Some accounts only, when the events on screen are this range's
+        // (after a failed load they are the range's before) and no plugin
+        // adds to them.
+        const range = get().dateRange;
+        const accountIds = options?.accountIds && calendarHooks.onFetchingEvents.size === 0
+          && range?.start === start && range.end === end && !get().eventsLoadError
+          ? options.accountIds
+          : undefined;
         const seq = ++rangeLoadSeq;
         set(options?.silent ? { error: null } : { isLoadingEvents: true, error: null });
 
         try {
           const serverRange = await pluginFetchRange(start, end);
-          let rawEvents = await client.queryAllCalendarEvents({
-            after: serverRange.start,
-            before: serverRange.end,
-          })
+          const rangeFilter = { after: serverRange.start, before: serverRange.end };
+          let rawEvents = accountIds
+            ? await client.queryAllCalendarEvents(rangeFilter, undefined, undefined, { accountIds })
+            : await client.queryAllCalendarEvents(rangeFilter)
           const editedEvents = await calendarHooks.onFetchingEvents.transform(rawEvents);
           if(calendarHooks.onFetchingEvents.size > 0){
             if(!isCalendarEventArray(editedEvents)){
@@ -1196,6 +1312,16 @@ export const useCalendarStore = create<CalendarStore>()(
           });
           if (droppedEvents > 0) {
             debug.warn('calendar', 'Calendar fetchEvents dropped malformed events without a start field', { droppedEvents });
+          }
+          if (accountIds) {
+            const reloaded = new Set(accountIds);
+            const primaryId = client.getCalendarsAccountId();
+            set((state) => ({
+              events: [...state.events.filter((e) => !reloaded.has(e.accountId ?? primaryId)), ...events],
+              isLoadingEvents: false,
+              eventsLoadError: false,
+            }));
+            return;
           }
           set({ events, isLoadingEvents: false, eventsLoadError: false, dateRange: { start, end } });
         } catch (error) {
@@ -1239,31 +1365,42 @@ export const useCalendarStore = create<CalendarStore>()(
             }),
           );
           if (currentStoreEpoch() !== epoch || seq !== calendarsLoadSeq) return;
-          const fetched = withoutOwnedElsewhere(results.flat());
+          const servers = new Map(accounts.map(({ client, localAccountId }) => [localAccountId, mailServerKey(client.getServerUrl?.() ?? '')]));
+          const all = results.flat();
+          const fetched = withoutOwnedElsewhere(all, (c) => servers.get(c.localAccountId ?? '') ?? '');
+          const keptIds = new Set(fetched.map((c) => c.id));
+          duplicateCalendarIds = new Set(all.filter((c) => !keptIds.has(c.id)).map((c) => c.id));
+          const shownEvents = get().events;
+          const events = withoutDuplicateCalendarEvents(shownEvents);
           const taskCalendarKinds = hasKinds ? prunedTaskKinds(knownKinds, listedOwners.filter(Boolean), fetched, ownerOf) : knownKinds;
           const calendars = sortCalendars(withTaskKinds(fetched, taskCalendarKinds, ownerOf));
           // As for one account: tasks-only calendars stay out of the grid.
           const defaultSelected = calendars.filter(c => !c.isTasksOnly).map(c => c.id);
-          set({
-            calendars,
-            taskCalendarKinds,
-            isLoading: false,
-            ...withNewCalendars(
-              selectionAfterFetch(
-                get().selectedCalendarIds,
-                calendars,
-                defaultSelected,
-                unloadedPrefixes,
-                activeLocalAccountId ?? undefined,
-                get().calendarSelectionChosen,
-              ),
-              get().knownCalendarIds,
+          unprefixedLogin = activeLocalAccountId ?? null;
+          const selection = withNewCalendars(
+            selectionAfterFetch(
+              get().selectedCalendarIds,
               calendars,
               defaultSelected,
               unloadedPrefixes,
               activeLocalAccountId ?? undefined,
+              get().calendarSelectionChosen,
             ),
+            get().knownCalendarIds,
+            calendars,
+            defaultSelected,
+            unloadedPrefixes,
+            activeLocalAccountId ?? undefined,
+          );
+          set({
+            calendars,
+            taskCalendarKinds,
+            isLoading: false,
+            ...(events.length !== shownEvents.length ? { events } : {}),
+            ...selection,
+            selectedCalendarIds: withSyncedVisibility(selection.selectedCalendarIds, calendars),
           });
+          migrateLocalVisibility();
         } catch (error) {
           if (currentStoreEpoch() !== epoch) return;
           debug.error('Failed to fetch all-account calendars:', error);
@@ -1306,7 +1443,7 @@ export const useCalendarStore = create<CalendarStore>()(
           );
           if (seq !== rangeLoadSeq || currentStoreEpoch() !== epoch) return;
           set({
-            events: results.flat(),
+            events: withoutDuplicateCalendarEvents(results.flat()),
             isLoadingEvents: false,
             eventsLoadError: failed,
             dateRange: { start, end },
@@ -1425,7 +1562,7 @@ export const useCalendarStore = create<CalendarStore>()(
           // expands (on the server, or in the browser): until then the grid
           // had the series itself, once, at its first occurrence.
           if ((mappedCreated.recurrenceRules?.length ?? 0) > 0) {
-            await refetchAfterOccurrenceMutation();
+            await refetchAfterOccurrenceMutation(mappedCreated.accountId ?? targetAccountId);
           }
           void calendarHooks.onAfterEventCreate.emit(eventToView(mappedCreated));
           // Invitation emails are sent by the server: `sendSchedulingMessages`
@@ -1556,7 +1693,7 @@ export const useCalendarStore = create<CalendarStore>()(
           // single event again - changes which occurrences the grid shows.
           const changesSeries = 'recurrenceRules' in cleanUpdates || (storeEvent?.recurrenceRules?.length ?? 0) > 0;
           if (target.isOccurrence || target.isBrowserOccurrence || changesSeries || hasExpandedOccurrencesOf(get().events, realId, target)) {
-            await refetchAfterOccurrenceMutation();
+            await refetchAfterOccurrenceMutation(targetAccountId);
           }
           // Update emails (iTIP REQUEST/REPLY) are sent by the server via the
           // `sendSchedulingMessages` argument already passed above - a manual
@@ -1633,7 +1770,7 @@ export const useCalendarStore = create<CalendarStore>()(
           // the other occurrences in view still show the old status, after an
           // occurrence answer the synthetic ids / overrides are stale.
           if (occurrence || storeEvent?.recurrenceId || hasExpandedOccurrencesOf(get().events, realId, target)) {
-            await refetchAfterOccurrenceMutation();
+            await refetchAfterOccurrenceMutation(targetAccountId);
           }
         } catch (error) {
           debug.error('Failed to RSVP:', error);
@@ -1684,7 +1821,7 @@ export const useCalendarStore = create<CalendarStore>()(
           }));
           void calendarHooks.onAfterEventDelete.emit({ eventId: id, title });
           if (target.isOccurrence || target.isBrowserOccurrence || hadOccurrences) {
-            await refetchAfterOccurrenceMutation();
+            await refetchAfterOccurrenceMutation(targetAccountId);
           }
         } catch (error) {
           debug.error('Failed to delete event:', error);
@@ -1707,6 +1844,18 @@ export const useCalendarStore = create<CalendarStore>()(
       setViewMode: (mode) => {
         const view = getSafeCalendarViewMode(mode);
         const previous = get().viewMode;
+        calendarStorage.claim('viewMode');
+        set({ viewMode: view });
+        if (previous !== view) {
+          void calendarHooks.onCalendarViewChange.emit({ view });
+          noteCalendarViewChange();
+        }
+      },
+
+      showViewMode: (mode) => {
+        const view = getSafeCalendarViewMode(mode);
+        const previous = get().viewMode;
+        calendarStorage.keep('viewMode', view);
         set({ viewMode: view });
         if (previous !== view) void calendarHooks.onCalendarViewChange.emit({ view });
       },
@@ -1728,6 +1877,25 @@ export const useCalendarStore = create<CalendarStore>()(
         } catch (error) {
           debug.error('Failed to update calendar:', error);
           set({ error: 'Failed to update calendar' });
+          throw error;
+        }
+      },
+
+      setCalendarSubscribed: async (client, calendarId, isSubscribed) => {
+        const cal = get().calendars.find(c => c.id === calendarId);
+        if (!cal) return;
+        const previous = cal.isSubscribed;
+        const patch = (value: boolean) => set((state) => ({
+          calendars: state.calendars.map(c => c.id === calendarId ? { ...c, isSubscribed: value } : c),
+        }));
+        patch(isSubscribed);
+        try {
+          const realId = cal.originalId || stripLocalAccountPrefix(calendarId, cal.localAccountId);
+          await resolveAccountClient(client, cal.localAccountId).updateCalendar(realId, { isSubscribed }, cal.accountId);
+          void calendarHooks.onCalendarChange.emit({ calendarId, change: 'updated' });
+        } catch (error) {
+          patch(previous);
+          debug.error('Failed to change the calendar subscription:', error);
           throw error;
         }
       },
@@ -1985,6 +2153,13 @@ export const useCalendarStore = create<CalendarStore>()(
             ? [...state.knownCalendarIds, calendarId]
             : state.knownCalendarIds,
         }));
+        // Kept with the synced settings, so it stays after a sign-out and in other browsers (#1845).
+        const calendar = get().calendars.find((c) => c.id === calendarId);
+        if (calendar) {
+          const settings = useSettingsStore.getState();
+          const next = withVisibilityChoice(settings.calendarVisibility, calendar, unprefixedLogin, visible);
+          if (next !== settings.calendarVisibility) settings.updateSetting('calendarVisibility', next);
+        }
         void calendarHooks.onCalendarVisibilityToggle.emit({ calendarId, visible });
       },
 
@@ -2315,12 +2490,14 @@ export const useCalendarStore = create<CalendarStore>()(
             }
           }
 
-          // Update last refreshed timestamp
+          // Update last refreshed timestamp, here and for the other tabs
+          const refreshedAt = new Date();
           set((state) => ({
             icalSubscriptions: state.icalSubscriptions.map(s =>
-              s.id === subscriptionId ? { ...s, lastRefreshed: new Date().toISOString() } : s
+              s.id === subscriptionId ? { ...s, lastRefreshed: refreshedAt.toISOString() } : s
             ),
           }));
+          noteRefreshed(subscriptionId, refreshedAt.getTime(), get().icalSubscriptions.map((s) => s.id));
         })();
 
         refreshInFlight.set(subscriptionId, work);
@@ -2338,27 +2515,31 @@ export const useCalendarStore = create<CalendarStore>()(
       },
 
       refreshAllSubscriptions: async (client) => {
-        const { icalSubscriptions } = get();
-        const currentAccountId = client.getAccountId();
-        const owner = subscriptionOwner(client);
-        const now = Date.now();
+        // One tab at a time, and one that finds a feed fetched by another
+        // tab since leaves it (lib/ical-subscription-refresh).
+        await oneTabChecks(async () => {
+          const { icalSubscriptions } = get();
+          const currentAccountId = client.getAccountId();
+          const owner = subscriptionOwner(client);
+          const now = Date.now();
 
-        for (const sub of icalSubscriptions) {
-          // Only refresh subs of this login. Older ones without an owner
-          // are checked (and adopted) by refreshICalSubscription.
-          if (sub.owner ? sub.owner !== owner : (sub.accountId && sub.accountId !== currentAccountId)) continue;
+          for (const sub of icalSubscriptions) {
+            // Only refresh subs of this login. Older ones without an owner
+            // are checked (and adopted) by refreshICalSubscription.
+            if (sub.owner ? sub.owner !== owner : (sub.accountId && sub.accountId !== currentAccountId)) continue;
 
-          const lastRefreshed = sub.lastRefreshed ? new Date(sub.lastRefreshed).getTime() : 0;
-          const intervalMs = sub.refreshInterval * 60 * 1000;
+            const lastRefreshed = Math.max(sub.lastRefreshed ? new Date(sub.lastRefreshed).getTime() : 0, refreshedInAnyTab(sub.id));
+            const intervalMs = sub.refreshInterval * 60 * 1000;
 
-          if (now - lastRefreshed >= intervalMs) {
-            try {
-              await get().refreshICalSubscription(client, sub.id);
-            } catch {
-              debug.warn('calendar', 'Failed to refresh subscription:', sub.name);
+            if (now - lastRefreshed >= intervalMs) {
+              try {
+                await get().refreshICalSubscription(client, sub.id);
+              } catch {
+                debug.warn('calendar', 'Failed to refresh subscription:', sub.name);
+              }
             }
           }
-        }
+        });
       },
 
       forgetICalSubscriptions: (owner) => {
@@ -2397,6 +2578,7 @@ export const useCalendarStore = create<CalendarStore>()(
     }),
     {
       name: 'calendar-storage',
+      storage: calendarStorage,
       merge: (persistedState, currentState) => {
         const mergedState = {
           ...currentState,
@@ -2431,6 +2613,74 @@ export const useCalendarStore = create<CalendarStore>()(
 );
 
 /**
+ * The calendar's view choices of an account whose session ran out (#1790). A
+ * sign-out that keeps the local data removes calendar-storage with the rest;
+ * when the same account signs in again, as an automatic SSO sign-in does right
+ * away, it gets its hidden calendars and its view back, and the day it was on
+ * when that's still today. Any other account signing in drops them.
+ */
+const KEPT_VIEW_KEY = 'calendar-kept-view';
+
+interface KeptCalendarView {
+  account: string;
+  day: string;
+  selectedCalendarIds: string[];
+  calendarSelectionChosen: boolean;
+  knownCalendarIds: string[] | null;
+  hiddenTaskListIds: string[];
+  viewMode: CalendarViewMode;
+  selectedDate: string;
+}
+
+/** What setCalendarViewAside saves: read before the stores are cleared. */
+export function readCalendarView(account: string): KeptCalendarView {
+  const state = useCalendarStore.getState();
+  return {
+    account,
+    day: format(displayNow(), 'yyyy-MM-dd'),
+    selectedCalendarIds: [...state.selectedCalendarIds],
+    calendarSelectionChosen: state.calendarSelectionChosen,
+    knownCalendarIds: state.knownCalendarIds ? [...state.knownCalendarIds] : null,
+    hiddenTaskListIds: [...state.hiddenTaskListIds],
+    viewMode: state.viewMode,
+    selectedDate: state.selectedDate.toISOString(),
+  };
+}
+
+/** Keep `view` for its account's next sign-in. Runs after the sign-out's cleanup, which removes it otherwise. */
+export function setCalendarViewAside(view: KeptCalendarView): void {
+  try {
+    localStorage.setItem(KEPT_VIEW_KEY, JSON.stringify(view));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** At a sign-in: give `account` back what its last sign-out kept, and forget it either way. */
+export function restoreCalendarViewSetAside(account: string): void {
+  let kept: Partial<KeptCalendarView> | null = null;
+  try {
+    const text = localStorage.getItem(KEPT_VIEW_KEY);
+    localStorage.removeItem(KEPT_VIEW_KEY);
+    kept = text ? JSON.parse(text) as Partial<KeptCalendarView> : null;
+  } catch {
+    return;
+  }
+  if (!kept || kept.account !== account) return;
+  const ids = (value: unknown): string[] | null => Array.isArray(value) && value.every((id) => typeof id === 'string') ? value : null;
+  const date = typeof kept.selectedDate === 'string' ? new Date(kept.selectedDate) : null;
+  const sameDay = kept.day === format(displayNow(), 'yyyy-MM-dd') && date && !Number.isNaN(date.getTime());
+  useCalendarStore.setState({
+    selectedCalendarIds: ids(kept.selectedCalendarIds) ?? [],
+    calendarSelectionChosen: kept.calendarSelectionChosen === true,
+    knownCalendarIds: ids(kept.knownCalendarIds),
+    hiddenTaskListIds: ids(kept.hiddenTaskListIds) ?? [],
+    viewMode: getSafeCalendarViewMode(kept.viewMode),
+    ...(sameDay ? { selectedDate: date } : {}),
+  });
+}
+
+/**
  * Imports events into a calendar without the plugin import hooks. The
  * store's importEvents wraps it with them; a subscription refresh calls it
  * directly, since syncing a feed is not the user importing a file.
@@ -2439,7 +2689,7 @@ async function importEventsUnhooked(
   client: IJMAPClient,
   events: Partial<CalendarEvent>[],
   calendarId: string,
-  options?: { throwIfNoneImported?: boolean },
+  options?: { throwIfNoneImported?: boolean; sendSchedulingMessages?: boolean },
 ): Promise<number> {
   const get = useCalendarStore.getState;
   const set = useCalendarStore.setState;
@@ -2613,7 +2863,7 @@ async function importEventsUnhooked(
   for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
     const batch = prepared.slice(i, i + BATCH_SIZE);
     try {
-      const { created, failed, notCreated } = await client.batchCreateCalendarEvents(batch, targetAccountId);
+      const { created, failed, notCreated } = await client.batchCreateCalendarEvents(batch, targetAccountId, options?.sendSchedulingMessages ?? false);
       imported += created.length;
       if (failed.length > 0) {
         const first = Object.values(notCreated)[0];
@@ -2661,6 +2911,31 @@ registerCalendarSubscriptionSyncBridge(
     }
   })
 );
+
+// The view goes to the user's other devices with the synced settings (#1953).
+registerCalendarViewSyncBridge({
+  get: () => useCalendarStore.getState().viewMode,
+  apply: (view) => {
+    if (!isCalendarViewMode(view) || view === useCalendarStore.getState().viewMode) return;
+    calendarStorage.claim('viewMode');
+    useCalendarStore.setState({ viewMode: view });
+    void calendarHooks.onCalendarViewChange.emit({ view });
+  },
+});
+
+// Choices that arrive with the synced settings (a sign-in, an account's
+// settings loaded) show and hide the calendars on screen (#1845).
+useSettingsStore.subscribe((state, prev) => {
+  if (state.calendarVisibility === prev.calendarVisibility) return;
+  const { selectedCalendarIds, calendars } = useCalendarStore.getState();
+  const next = withSyncedVisibility(selectedCalendarIds, calendars);
+  if (next.length !== selectedCalendarIds.length || next.some((id, i) => id !== selectedCalendarIds[i])) {
+    useCalendarStore.setState({ selectedCalendarIds: next });
+  }
+});
+// After the sign-in turns syncing back on, which follows the load: made
+// before, the carried-over choices waited for some other change to go up.
+onSettingsLoadSettled(() => { setTimeout(migrateLocalVisibility, 0); });
 
 /**
  * Drops the calendars, events and client of login `localAccountId` (the Pro

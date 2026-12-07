@@ -137,7 +137,11 @@ const ALIASED_ROLES = new Set(['inbox', 'sent', 'drafts', 'trash', 'archive', 'j
  */
 export type MailDeepLink =
   | { kind: 'folder'; ref: string; accountId?: string; slot?: number; ownerAccountId?: string }
-  | { kind: 'message'; id: string; accountId?: string; slot?: number; fullscreen?: boolean; ownerAccountId?: string; reply?: boolean }
+  | {
+    kind: 'message'; id: string; accountId?: string; slot?: number; fullscreen?: boolean; ownerAccountId?: string; reply?: boolean;
+    /** A team note in the message's conversation to show (a mention's notification). */
+    note?: string;
+  }
   | { kind: 'thread'; id: string; accountId?: string; slot?: number; ownerAccountId?: string };
 
 export interface MailLinkState {
@@ -259,6 +263,21 @@ export function buildMailPath(state: MailLinkState, mailboxes: Mailbox[] = []): 
   return '/mail';
 }
 
+export function mailDeepLinkPath(link: MailDeepLink): string {
+  const params = new URLSearchParams();
+  if ('accountId' in link && link.accountId) params.set('account', link.accountId);
+  if (link.slot !== undefined) params.set('slot', String(link.slot));
+  if (link.ownerAccountId) params.set('owner', link.ownerAccountId);
+  if (link.kind === 'message') {
+    if (link.fullscreen) params.set('view', 'fullscreen');
+    if (link.reply) params.set('reply', '1');
+    if (link.note) params.set('note', link.note);
+  }
+  const query = params.toString();
+  const segment = link.kind === 'folder' ? link.ref : link.id;
+  return `/mail/${link.kind}/${encodeSegment(segment)}${query ? `?${query}` : ''}`;
+}
+
 /**
  * Whether a real browser path (any mount or locale prefix) opens a folder
  * link, `/mail/folder/<ref>`. Read before the shell renders, when only the
@@ -289,12 +308,14 @@ export function parseMailPath(
   // `?reply=1`, a notification's Reply: opens the reply composer once. Only
   // opens it: nothing a link says can send or change mail.
   const reply = search?.get('reply') === '1' || undefined;
+  // `?note=<id>`, a mention's notification: the conversation opens at that note.
+  const note = search?.get('note') || undefined;
   const [kind, value] = segments;
 
   if (kind && value) {
     const id = decodeSegment(value);
     if (id) {
-      if (kind === 'message') return { kind: 'message', id, accountId, slot, fullscreen, ownerAccountId, ...(reply ? { reply } : {}) };
+      if (kind === 'message') return { kind: 'message', id, accountId, slot, fullscreen, ownerAccountId, ...(reply ? { reply } : {}), ...(note ? { note } : {}) };
       if (kind === 'thread') return { kind: 'thread', id, accountId, slot, ownerAccountId };
       if (kind === 'folder') return { kind: 'folder', ref: id, accountId, slot, ownerAccountId };
     }
@@ -344,6 +365,25 @@ export function parseLinkDate(value: string): Date | null {
   // Rejects impossible dates that Date silently rolls over (2026-02-31).
   if (date.getMonth() !== Number(m) - 1 || date.getDate() !== Number(d)) return null;
   return date;
+}
+
+/**
+ * What a link to an open event carries: the id its server knows it by, which
+ * the link reads back with CalendarEvent/get. The calendar's own ids are not
+ * that id. An occurrence the browser expanded is `<series id>:<recurrence id>`,
+ * which no server has, so after a save the link said the event was no longer
+ * available; it links to its series. A login's or a shared calendar's prefix
+ * comes off too, with the login named when it isn't the active one.
+ */
+export function calendarEventLinkState(
+  event: { id: string; originalId?: string; accountId?: string; localAccountId?: string },
+  activeLogin?: string | null,
+): Pick<CalendarLinkState, 'eventId' | 'accountId' | 'login'> {
+  return {
+    eventId: event.originalId || event.id,
+    accountId: event.accountId ?? null,
+    login: event.localAccountId && activeLogin && event.localAccountId !== activeLogin ? event.localAccountId : null,
+  };
 }
 
 export function buildCalendarPath(state: CalendarLinkState): string {
@@ -521,7 +561,7 @@ export function parseSettingsSection(segments: string[] = []): string | null {
 // Surface routing (shared by the Pro shell and the login round-trip)
 // ---------------------------------------------------------------------------
 
-export type AppSurface = 'mail' | 'calendar' | 'contacts' | 'files' | 'settings';
+export type AppSurface = 'mail' | 'calendar' | 'tasks' | 'contacts' | 'files' | 'settings';
 
 /**
  * Which surface an app-relative path belongs to, plus the segments after it.
@@ -551,6 +591,7 @@ export function matchSurface(
   const [head, ...rest] = parts;
   if (head === 'mail') return { surface: 'mail', segments: rest };
   if (head === 'calendar') return { surface: 'calendar', segments: rest };
+  if (head === 'tasks') return { surface: 'tasks', segments: rest };
   if (head === 'contacts') return { surface: 'contacts', segments: rest };
   if (head === 'files') return { surface: 'files', segments: rest };
   if (head === 'settings') return { surface: 'settings', segments: rest };

@@ -13,16 +13,21 @@ import Link from "@tiptap/extension-link";
 import TextAlign from "@tiptap/extension-text-align";
 import { TextDirection } from "@/components/email/text-direction";
 import { PlainTextPaste } from "@/components/email/plain-text-paste";
+import { handlePlainPasteKey } from "@/components/email/paste-plain-shortcut";
 import { pastedImageFiles } from "@/components/email/paste-images";
 import { TextStyle, BackgroundColor } from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
 import { FontSize, FONT_SIZES, composeTextStyleCss, type ComposeTextStyle } from "@/components/email/font-size";
 import { ResizableImage } from "@/components/email/resizable-image";
 import Placeholder from "@tiptap/extension-placeholder";
-import { Table } from "@tiptap/extension-table";
-import { TableRow } from "@tiptap/extension-table-row";
-import { TableHeader } from "@tiptap/extension-table-header";
-import { TableCell } from "@tiptap/extension-table-cell";
+import {
+  StyledTable,
+  StyledTableRow,
+  StyledTableHeader,
+  StyledTableCell,
+  TablePaste,
+} from "@/components/email/table-paste";
+import { selectedRect } from "@tiptap/pm/tables";
 import { ReplyQuoteCollapse } from "@/components/email/reply-quote-collapse";
 import { QuotedHtml, restoreCaretAfterContentSync, serializeEditorContent } from "@/components/email/quoted-html";
 import { keepLoadedParagraphSpacing, paragraphStyleWithoutSpacing, trailingParagraphBreakRule } from "@/components/email/paragraph-breaks";
@@ -63,6 +68,7 @@ import {
   Quote,
   Code,
   RemoveFormatting,
+  FormatPainter,
   Heading1,
   Heading2,
   Table as TableIcon,
@@ -71,6 +77,8 @@ import {
   Trash2,
   Rows3,
   Columns3,
+  Palette,
+  ChevronRight,
   ImageIcon,
   Ellipsis,
 } from "@/components/icons";
@@ -81,7 +89,7 @@ import {
  * buttons and the separators that go with it.
  */
 const FOLDABLE_GROUPS = [
-  { id: "history", buttons: 3, separators: 2 },
+  { id: "history", buttons: 4, separators: 2 },
   { id: "align", buttons: 3, separators: 1 },
   { id: "headings", buttons: 2, separators: 1 },
   { id: "table", buttons: 1, separators: 0 },
@@ -99,11 +107,13 @@ const FIXED_TOOLBAR = { buttons: 12, separators: 3 };
  * How many of FOLDABLE_GROUPS go behind "More formatting" for one row of
  * `width` px. 0 for a toolbar that isn't laid out (hidden, or not measured).
  */
-export function formattingFoldCount(width: number, sizes: { button: number; gap: number; separator: number; directionButton?: boolean }): number {
+export function formattingFoldCount(width: number, sizes: { button: number; gap: number; separator: number; directionButton?: boolean; extraButtons?: number }): number {
   if (!(width > 0)) return 0;
   const span = (buttons: number, separators: number) => buttons * (sizes.button + sizes.gap) + separators * (sizes.separator + sizes.gap);
   const groups = FOLDABLE_GROUPS.map((group) => span(group.buttons + (group.id === "align" && sizes.directionButton ? 1 : 0), group.separators));
-  let needed = span(FIXED_TOOLBAR.buttons, FIXED_TOOLBAR.separators) + groups.reduce((sum, group) => sum + group, 0);
+  // Extra buttons (plugins') stay in the row, after a separator of their own.
+  const extra = sizes.extraButtons ? span(sizes.extraButtons, 1) : 0;
+  let needed = span(FIXED_TOOLBAR.buttons, FIXED_TOOLBAR.separators) + extra + groups.reduce((sum, group) => sum + group, 0);
   // All of it fits without the More button.
   if (needed - (sizes.button + sizes.gap) <= width + 1) return 0;
   for (let count = 1; count <= groups.length; count++) {
@@ -114,12 +124,20 @@ export function formattingFoldCount(width: number, sizes: { button: number; gap:
 }
 
 /** The toolbar's inner width and the sizes of what is in it, in px. */
-function measureFormattingToolbar(toolbar: HTMLElement, directionButton: boolean): number {
+function measureFormattingToolbar(toolbar: HTMLElement, directionButton: boolean, extraButtons: number): number {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const style = getComputedStyle(toolbar);
   const width = toolbar.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
   const button = toolbar.querySelector<HTMLElement>(":scope > [data-toolbar-item], :scope > div > [data-toolbar-item]")?.offsetWidth || 1.75 * rem;
-  return formattingFoldCount(width, { button, gap: 0.125 * rem, separator: 1 + 0.25 * rem, directionButton });
+  return formattingFoldCount(width, { button, gap: 0.125 * rem, separator: 1 + 0.25 * rem, directionButton, extraButtons });
+}
+
+/** A button added to the formatting toolbar from outside (a plugin's). */
+export interface ToolbarExtraAction {
+  key: string;
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
 }
 
 export interface InlineImageUpload {
@@ -207,6 +225,12 @@ interface RichTextEditorProps {
   lang?: string;
   /** Proofreading underlines: clicks on them, and keys in the text. */
   textCheck?: TextCheckOptions;
+  /**
+   * Buttons after the toolbar's own, drawn like them (the composer's
+   * composer-format-actions). They never fold behind More, and a click keeps
+   * the text's selection.
+   */
+  extraActions?: ToolbarExtraAction[];
 }
 
 /** What the editing area tells assistive technology, besides TipTap's role=textbox. */
@@ -230,23 +254,28 @@ export function editorA11yAttributes({ ariaLabel, ariaInvalid, ariaDescribedBy, 
  * roving focus (one Tab stop, arrows inside). A toggle passes `pressed`, a
  * button that opens a popover passes `popup` and `expanded`.
  */
+const NO_EXTRA_ACTIONS: ToolbarExtraAction[] = [];
+
 const ToolbarButton = React.forwardRef<HTMLButtonElement, {
   item: string;
   active?: boolean;
   pressed?: boolean;
   popup?: "menu" | "dialog";
   expanded?: boolean;
-  onClick: () => void;
+  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  /** Keep the editor's focus (and its selection) through the click (format painter). */
+  onMouseDown?: React.MouseEventHandler<HTMLButtonElement>;
   children: React.ReactNode;
   title: string;
   disabled?: boolean;
-}>(function ToolbarButton({ item, active, pressed, popup, expanded, onClick, children, title, disabled }, ref) {
+}>(function ToolbarButton({ item, active, pressed, popup, expanded, onClick, onMouseDown, children, title, disabled }, ref) {
   return (
     <button
       ref={ref}
       type="button"
       data-toolbar-item={item}
       onClick={onClick}
+      onMouseDown={onMouseDown}
       disabled={disabled}
       title={title}
       aria-label={title}
@@ -265,6 +294,27 @@ const ToolbarButton = React.forwardRef<HTMLButtonElement, {
     </button>
   );
 });
+
+/**
+ * What the format painter copies: the four marks the toolbar toggles and
+ * the three textStyle attributes. Block formatting stays out: painting a
+ * word out of a heading would turn its whole paragraph into one, and a
+ * heading painted onto a list item lifts it out of its list.
+ */
+type PaintedFormat = {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  color: string | null;
+  backgroundColor: string | null;
+  fontSize: string | null;
+};
+
+/** The painter while armed: the copied format, the selection it came from
+ *  (so re-selecting that same range doesn't apply to itself), and whether a
+ *  double click keeps it armed after each use. */
+type PainterState = { format: PaintedFormat; from: number; to: number; sticky: boolean };
 
 /**
  * A toolbar popover (font size, colours, table) that works from the
@@ -499,8 +549,11 @@ export function RichTextEditor({
   spellcheck = true,
   lang,
   textCheck: textCheckHandlers,
+  extraActions = NO_EXTRA_ACTIONS,
 }: RichTextEditorProps) {
   const rtlEditingSupport = useSettingsStore((st) => st.rtlEditingSupport);
+  // Read once when the editor is built: a reply opens with the quote as set.
+  const replyQuoteExpanded = useSettingsStore((st) => st.replyQuoteDisplay === 'expanded');
   const tComposer = useTranslations("email_composer");
   const tUx = useTranslations("compose_ux");
   const tQuote = useTranslations("email_viewer");
@@ -560,7 +613,7 @@ export function RichTextEditor({
       Placeholder.configure({
         placeholder,
       }),
-      Table.configure({
+      StyledTable.configure({
         resizable: true,
         HTMLAttributes: {
           border: "1",
@@ -570,13 +623,13 @@ export function RichTextEditor({
           style: "width:100%;border-collapse:collapse;",
         },
       }),
-      TableRow,
-      TableHeader.configure({
+      StyledTableRow,
+      StyledTableHeader.configure({
         HTMLAttributes: {
           style: "padding:6px 8px;border:1px solid #ccc;background-color:#f5f5f5;color:#1f2937;text-align:left;",
         },
       }),
-      TableCell.configure({
+      StyledTableCell.configure({
         HTMLAttributes: {
           style: "padding:6px 8px;border:1px solid #ccc;vertical-align:top;",
         },
@@ -584,7 +637,7 @@ export function RichTextEditor({
       // Quoted/forwarded original email body - held verbatim as an atomic
       // node so layout-heavy HTML survives 1:1 (see quoted-html.ts).
       QuotedHtml,
-      ReplyQuoteCollapse.configure({ show: tQuote("show_quoted_text"), hide: tQuote("hide_quoted_text") }),
+      ReplyQuoteCollapse.configure({ show: tQuote("show_quoted_text"), hide: tQuote("hide_quoted_text"), expanded: replyQuoteExpanded }),
       // Identity signature - held verbatim as a non-editable atomic node so
       // rich/branded signatures keep their inline styling in the editor and
       // in the sent mail (see signature-block.ts). Double-click unlocks it
@@ -592,6 +645,7 @@ export function RichTextEditor({
       SignatureBlock.configure({ editHint: tComposer('signature_edit_hint') }),
       TextDirection,
       PlainTextPaste,
+      TablePaste,
       // "@" offers the recipients and inserts a first name (see
       // recipient-mention.tsx). The editor is built once, so the candidates
       // and the list are reached through refs and a stable state setter.
@@ -626,7 +680,8 @@ export function RichTextEditor({
     content,
     editorProps: {
       attributes: editorA11yAttributes({ ariaLabel, ariaInvalid, ariaDescribedBy, defaultTextStyle, spellcheck, lang }),
-      handleKeyDown: (_view, event) => {
+      handleKeyDown: (view, event) => {
+        if (handlePlainPasteKey(view, event)) return true;
         if (event.altKey && event.key === "F10" && focusToolbarRef.current?.()) {
           event.preventDefault();
           return true;
@@ -811,6 +866,10 @@ export function RichTextEditor({
   const tWindows = useTranslations("compose_windows");
   const [tableMenuOpen, setTableMenuOpen] = useState(false);
   const tableWrapperRef = useRef<HTMLDivElement>(null);
+  // Nested inside the table menu: the cell-background palette lives in its
+  // own submenu rather than flat in the menu.
+  const [cellBgMenuOpen, setCellBgMenuOpen] = useState(false);
+  const cellBgButtonRef = useRef<HTMLButtonElement>(null);
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const colorWrapperRef = useRef<HTMLDivElement>(null);
   const [bgColorMenuOpen, setBgColorMenuOpen] = useState(false);
@@ -821,6 +880,126 @@ export function RichTextEditor({
   const colorButtonRef = useRef<HTMLButtonElement>(null);
   const bgColorButtonRef = useRef<HTMLButtonElement>(null);
   const tableButtonRef = useRef<HTMLButtonElement>(null);
+
+  // The format painter: one click copies the formatting at the selection and
+  // applies it to the next selection, a double click keeps it armed for every
+  // selection after that (a word processor's behaviour). Escape, or another
+  // click on the button, puts it down.
+  const [painter, setPainter] = useState<PainterState | null>(null);
+  const armPainter = useCallback((event?: { detail?: number }) => {
+    if (!editor) return;
+    // A real double click is click(detail 1), click(detail 2), then dblclick:
+    // the second click reaches this handler before any dblclick could, so the
+    // double is recognised here by the click count, not by a dblclick handler
+    // (a toggle there would find the painter already put down by this click).
+    // Keyboard activation fires click with detail 0: a single arm.
+    const double = (event?.detail ?? 0) >= 2;
+    if (painter) {
+      // The second click of a double click keeps it armed, and sticky.
+      if (double) setPainter((current) => (current ? { ...current, sticky: true } : current));
+      else setPainter(null);
+      return;
+    }
+    const style = editor.getAttributes("textStyle");
+    setPainter({
+      format: {
+        bold: editor.isActive("bold"),
+        italic: editor.isActive("italic"),
+        underline: editor.isActive("underline"),
+        strike: editor.isActive("strike"),
+        // `|| null`, not `?? null`: the Colour extension's parseHTML reads
+        // element.style.color, and the CSSOM returns "" (not null) for a
+        // property the span never set. A copied "" made the apply's
+        // `color ?? backgroundColor ?? fontSize` pick the "" (not nullish),
+        // so painting a font size or background colour with no source colour
+        // took the no-textStyle branch and applied nothing at all.
+        color: style.color || null,
+        backgroundColor: style.backgroundColor || null,
+        fontSize: style.fontSize || null,
+      },
+      from: editor.state.selection.from,
+      to: editor.state.selection.to,
+      // A double click that arms the painter outright: sticky from the start.
+      sticky: double,
+    });
+    // For the keyboard: the mouse never leaves the editor focused (the
+    // button suppresses the focus grab), but pressing the button with
+    // Enter/Space does, so put it back — without scrolling, the toolbar
+    // sits right beside the editor.
+    editor.commands.focus(null, { scrollIntoView: false });
+  }, [editor, painter]);
+  // Applying is replace semantics, as in a word processor: the marks the
+  // source didn't have come off the target too. A selection being dragged or
+  // extended with shift+arrows fires selectionUpdate at every step, so the
+  // apply waits for the selection to be finished: the pointer coming up, or
+  // the Shift key after a shift+arrows extension (a pause mid-drag, or a
+  // slow step of the extension, would otherwise paint the half-made
+  // selection). A long-press on a phone ends the same way, with the finger
+  // coming up.
+  useEffect(() => {
+    if (!editor || !painter) return;
+    const apply = () => {
+      const { from, to, empty } = editor.state.selection;
+      // Still the selection it was armed with, or just a caret: keep waiting.
+      if (empty || (from === painter.from && to === painter.to)) return;
+      const { format } = painter;
+      // No focus() here: the selection that triggers an apply was just made
+      // in the editor, so it has the focus, and focus()'s rAF would clobber
+      // the selection in jsdom tests.
+      let chain = editor.chain();
+      const toggles: [name: string, on: boolean][] = [
+        ["bold", format.bold], ["italic", format.italic],
+        ["underline", format.underline], ["strike", format.strike],
+      ];
+      for (const [name, on] of toggles) chain = on ? chain.setMark(name) : chain.unsetMark(name);
+      const { color, backgroundColor, fontSize } = format;
+      if (color ?? backgroundColor ?? fontSize) {
+        // A null attribute clears just that one (how the extensions unsets work).
+        chain = chain.setMark("textStyle", { color, backgroundColor, fontSize }).removeEmptyTextStyle();
+      } else {
+        chain = chain.unsetMark("textStyle");
+      }
+      chain.run();
+      if (!painter.sticky) setPainter(null);
+    };
+    const onKeyUp = (event: KeyboardEvent) => { if (event.key === "Shift") apply(); };
+    // A drag that starts in the text can end outside it (below the last
+    // line, over the toolbar), where the pointer comes up on another element:
+    // a press that began in the text counts wherever it ends.
+    const dom = editor.view.dom;
+    let pressedInText = false;
+    const onPointerDown = () => { pressedInText = true; };
+    const onPointerUp = (event: PointerEvent) => {
+      const fromText = pressedInText || dom.contains(event.target as Node | null);
+      pressedInText = false;
+      if (fromText) apply();
+    };
+    dom.addEventListener("pointerdown", onPointerDown);
+    dom.ownerDocument.addEventListener("pointerup", onPointerUp);
+    dom.addEventListener("keyup", onKeyUp);
+    return () => {
+      dom.removeEventListener("pointerdown", onPointerDown);
+      dom.ownerDocument.removeEventListener("pointerup", onPointerUp);
+      dom.removeEventListener("keyup", onKeyUp);
+    };
+  }, [editor, painter]);
+  useEffect(() => {
+    if (!painter) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setPainter(null); };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); };
+  }, [painter]);
+  // While armed, the editor's element says so. The composer handles Escape
+  // in the capture phase, before this editor could, and closes on it; with
+  // the attribute it leaves that one Escape to the painter instead, as it
+  // already does for the "@" recipient list (the next Escape is the
+  // composer's again).
+  useEffect(() => {
+    if (!editor || !painter) return;
+    const dom = editor.view.dom;
+    dom.setAttribute("data-format-painter", "armed");
+    return () => dom.removeAttribute("data-format-painter");
+  }, [editor, painter]);
 
   // The toolbar is one Tab stop (roving tabindex): the button that had the
   // focus last keeps it, the arrows, Home and End move inside.
@@ -858,10 +1037,11 @@ export function RichTextEditor({
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreWrapperRef = useRef<HTMLDivElement>(null);
   const hasEditor = !!editor;
+  const extraCount = extraActions.length;
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
     if (!toolbar) return;
-    const measure = () => setFoldCount(measureFormattingToolbar(toolbar, !!rtlEditingSupport));
+    const measure = () => setFoldCount(measureFormattingToolbar(toolbar, !!rtlEditingSupport, extraCount));
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
@@ -870,7 +1050,7 @@ export function RichTextEditor({
     });
     observer.observe(toolbar);
     return () => observer.disconnect();
-  }, [hasEditor, rtlEditingSupport]);
+  }, [hasEditor, rtlEditingSupport, extraCount]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -925,6 +1105,11 @@ export function RichTextEditor({
     return () => document.removeEventListener("mousedown", handler);
   }, [tableMenuOpen]);
 
+  // The submenu's open state only makes sense while its parent menu is.
+  useEffect(() => {
+    if (!tableMenuOpen) setCellBgMenuOpen(false);
+  }, [tableMenuOpen]);
+
   if (!editor) {
     return (
       <div className={cn("min-h-[100px]", className)} />
@@ -972,6 +1157,21 @@ export function RichTextEditor({
   const onToolbarFocus = (e: React.FocusEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     if (target instanceof HTMLButtonElement && target.hasAttribute("data-toolbar-item") && inRow(target)) syncToolbarTabStops(target);
+  };
+
+  // The background colour of the first selected cell (the caret's cell
+  // for a text selection), for the table menu's cell-background palette.
+  const currentCellBackground = () => {
+    if (!editor.isActive("table")) return null;
+    try {
+      const rect = selectedRect(editor.state);
+      const pos = rect.map.cellsInRect(rect)[0];
+      const cell = editor.state.doc.nodeAt(rect.tableStart + pos);
+      const match = /background-color\s*:\s*([^;]+)/i.exec(cell?.attrs?.style || "");
+      return match ? match[1].trim() : null;
+    } catch {
+      return null;
+    }
   };
 
   const renderPalette = (current: string | null, apply: (color: string) => void, removeLabel: string, remove: () => void) => (
@@ -1035,6 +1235,7 @@ export function RichTextEditor({
       <div
         ref={toolbarRef}
         data-testid="rich-text-toolbar"
+        data-editor-toolbar=""
         role="toolbar"
         aria-label={tComposer("formatting")}
         onKeyDown={onToolbarKeyDown}
@@ -1405,10 +1606,53 @@ export function RichTextEditor({
                   {tableMenuItem(<Rows3 className="w-4 h-4" aria-hidden />, tToolbar("add_row_below"), () => editor.chain().focus().addRowAfter().run())}
                   {tableMenuItem(<Columns3 className="w-4 h-4" aria-hidden />, tToolbar("add_column_before"), () => editor.chain().focus().addColumnBefore().run())}
                   {tableMenuItem(<Columns3 className="w-4 h-4" aria-hidden />, tToolbar("add_column_after"), () => editor.chain().focus().addColumnAfter().run())}
+                  {/* Cell background colour - its own submenu so the
+                      palette does not crowd the insert/delete items. The
+                      nested popover renders inside this menu's DOM, so
+                      clicking a swatch never reads as an outside click. */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-haspopup="menu"
+                      aria-expanded={cellBgMenuOpen}
+                      ref={cellBgButtonRef}
+                      className="flex items-center gap-2 px-2 py-1.5 text-sm rounded hover:bg-accent focus-visible:bg-accent text-start w-full"
+                      onClick={() => setCellBgMenuOpen((v) => !v)}
+                    >
+                      <Palette className="w-4 h-4" aria-hidden /> {tToolbar("cell_background")}
+                      <ChevronRight className="w-3 h-3 ms-auto opacity-60" aria-hidden />
+                    </button>
+                    {cellBgMenuOpen && (
+                      <ToolbarPopover
+                        label={tToolbar("cell_background")}
+                        role="menu"
+                        columns={8}
+                        triggerRef={cellBgButtonRef}
+                        onClose={() => setCellBgMenuOpen(false)}
+                        className="p-2"
+                      >
+                        {renderPalette(
+                          currentCellBackground(),
+                          (color) => {
+                            editor.chain().focus().setCellBackground(color).run();
+                            setCellBgMenuOpen(false);
+                            setTableMenuOpen(false);
+                          },
+                          tToolbar("remove_background_color"),
+                          () => {
+                            editor.chain().focus().setCellBackground(null).run();
+                            setCellBgMenuOpen(false);
+                            setTableMenuOpen(false);
+                          }
+                        )}
+                      </ToolbarPopover>
+                    )}
+                  </div>
                   <div className="h-px bg-border my-1" role="separator" />
                   {tableMenuItem(<Trash2 className="w-4 h-4" aria-hidden />, tToolbar("delete_row"), () => editor.chain().focus().deleteRow().run())}
                   {tableMenuItem(<Trash2 className="w-4 h-4" aria-hidden />, tToolbar("delete_column"), () => editor.chain().focus().deleteColumn().run())}
-                  {tableMenuItem(<Rows3 className="w-4 h-4" aria-hidden />, tToolbar("toggle_header_row"), () => editor.chain().focus().toggleHeaderRow().run())}
+                  {tableMenuItem(<Rows3 className="w-4 h-4" aria-hidden />, tToolbar("toggle_header_row"), () => editor.chain().focus().toggleHeaderRowStyled().run())}
                   <div className="h-px bg-border my-1" role="separator" />
                   {tableMenuItem(<Trash2 className="w-4 h-4" aria-hidden />, tToolbar("delete_table"), () => editor.chain().focus().deleteTable().run(), true)}
                 </div>
@@ -1435,6 +1679,16 @@ export function RichTextEditor({
 
         {place("history", <>
         <ToolbarSeparator />
+
+        <ToolbarButton
+          item="format-painter"
+          pressed={painter !== null}
+          onClick={armPainter}
+          onMouseDown={(event) => event.preventDefault()}
+          title={tToolbar("format_painter")}
+        >
+          <FormatPainter className="w-4 h-4" />
+        </ToolbarButton>
 
         <ToolbarButton
           item="clear-formatting"
@@ -1464,6 +1718,21 @@ export function RichTextEditor({
         </ToolbarButton>
         </>)}
 
+        {extraCount > 0 && <>
+          <ToolbarSeparator />
+          {extraActions.map((action) => (
+            <ToolbarButton
+              key={action.key}
+              item={`extra:${action.key}`}
+              onClick={action.onClick}
+              onMouseDown={(event) => event.preventDefault()}
+              title={action.label}
+            >
+              {action.icon}
+            </ToolbarButton>
+          ))}
+        </>}
+
         {overflow.length > 0 && (
           <div ref={moreWrapperRef} className="relative">
             <ToolbarButton
@@ -1471,6 +1740,10 @@ export function RichTextEditor({
               item="more-formatting"
               popup="dialog"
               expanded={moreOpen}
+              // The armed painter sits behind this button when its group is
+              // folded away: light the button up, or nothing on the row
+              // would say the painter is on.
+              active={painter !== null && folded.has("history")}
               onClick={() => setMoreOpen((v) => !v)}
               title={tWindows("more_formatting")}
             >

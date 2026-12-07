@@ -14,9 +14,11 @@ import {
 } from '@/lib/stalwart/auth-context';
 import { accountSlotFromBody } from '@/lib/stalwart/credentials';
 import { configManager } from '@/lib/admin/config-manager';
+import { passwordSignInDisabled } from '@/lib/auth/password-sign-in';
 import { isPublicHttpUrl } from '@/lib/security/url-guard';
 import { recordLogin } from '@/lib/telemetry/login-tracker';
 import { parseJmapServers, resolveTrustedJmapUrl } from '@/lib/admin/jmap-servers';
+import { checkExtraAccountSignIn } from '@/lib/auth/extra-account';
 import { MAX_ACCOUNT_SLOTS } from '@/lib/account-utils';
 import { rejectCrossOriginRequest } from '@/lib/security/same-origin';
 import { rejectNonJsonBody } from '@/app/api/auth/json-request';
@@ -32,6 +34,8 @@ import { LOGIN_BUDGET_RETRY_AFTER_SECONDS, reserveLoginAttempt } from '@/lib/aut
 import { isStoreUnavailable, storeUnavailableResponse } from '@/lib/auth/store-unavailable';
 import { isPastMaxAge, limitsEnforcedSince, maxSessionHoursFor, SESSION_TOO_OLD } from '@/lib/auth/session-age';
 import { devicePolicyServerRefusal } from '@/lib/desktop/server-policy';
+import { endAdminSessionOfSlots, getClientIP } from '@/lib/admin/session';
+import { auditLog } from '@/lib/admin/audit';
 
 /**
  * A remembered session keeps its cookie for 30 days. One signed in with
@@ -192,9 +196,8 @@ export async function POST(request: NextRequest) {
   let upstreamUrl = '';
   let upstreamTrusted = false;
   try {
-    const oauthEnabled = configManager.get<boolean>('oauthEnabled', false);
-    const oauthOnly = configManager.get<boolean>('oauthOnly', false);
-    if (oauthEnabled && oauthOnly && !configManager.get<boolean>('oauthPasswordFallbackEnabled', false)) {
+    await configManager.ensureLoaded();
+    if (passwordSignInDisabled()) {
       return NextResponse.json({ error: 'Basic authentication is disabled' }, { status: 403 });
     }
 
@@ -237,6 +240,10 @@ export async function POST(request: NextRequest) {
     } else {
       return NextResponse.json({ error: 'JMAP server not configured' }, { status: 500 });
     }
+
+    // Only as an extra account: needs a sign-in to another server here (#1687).
+    const extraAccount = await checkExtraAccountSignIn(upstreamUrl, username);
+    if (!extraAccount.ok) return extraAccount.response;
 
     const slot = accountSlotFromBody(bodySlot) ?? getSlot(request);
     const cookieName = sessionCookieName(slot);
@@ -408,6 +415,21 @@ export async function PUT(request: NextRequest) {
   }
 }
 
+/**
+ * End the admin dashboard session a Stalwart admin login in `slots` opened
+ * (#1718). The webmail sign-out goes ahead when the sign-out can't be stored:
+ * the cookie is gone from this browser either way.
+ */
+async function endAdminSessionOf(request: NextRequest, slots: number[]): Promise<void> {
+  try {
+    if (await endAdminSessionOfSlots(slots)) {
+      await auditLog('admin.logout', { reason: 'webmail_sign_out' }, getClientIP(request));
+    }
+  } catch (error) {
+    logger.warn('Could not sign the admin session out with the webmail sign-out', { error: loggableError(error) });
+  }
+}
+
 export async function DELETE(request: NextRequest) {
   // CSRF gate (GHSA-qvr9-m8cq-7wvg): cookies written here are SameSite=Lax,
   // so a cross-site top-level POST would otherwise reach this handler.
@@ -420,6 +442,7 @@ export async function DELETE(request: NextRequest) {
     // do those of the sign-ins it holds, wherever they were opened.
     const slots = all ? Array.from({ length: MAX_ACCOUNT_SLOTS }, (_, i) => i) : [getSlot(request)];
     await revokeWopiTokens(cookieStore, all ? 'all' : slots[0], await signInsIn(cookieStore, slots));
+    await endAdminSessionOf(request, slots);
 
     if (all) {
       // Delete all session cookies across every slot.

@@ -6,6 +6,7 @@
     "username_placeholder": "utente@esempio.com",
     "password_label": "Password",
     "password_placeholder": "Inserisci la tua password",
+    "forgot_password": "Hai dimenticato la password?",
     "jmap_server_label": "Server",
     "jmap_server_auto_picked": "Server selezionato in base al tuo dominio email.",
     "sign_in": "Accedi",
@@ -23,7 +24,9 @@
       "totp_invalid": "Codice di autenticazione non valido. Controlla la tua app di autenticazione.",
       "oauth_discovery_failed": "SSO è abilitato ma il provider di identità non è raggiungibile. Controlla la configurazione OAuth.",
       "oauth_issuer_mismatch": "L'accesso con questo provider non è configurato correttamente. L'amministratore deve impostarne l'indirizzo dell'emittente (issuer).",
-      "token_exchange_failed": "Password e codice sono stati accettati, ma il server di posta ha rifiutato di avviare una sessione per questa app. Chiedi all'amministratore di controllare le impostazioni del client OAuth."
+      "token_exchange_failed": "Password e codice sono stati accettati, ma il server di posta ha rifiutato di avviare una sessione per questa app. Chiedi all'amministratore di controllare le impostazioni del client OAuth.",
+      "login_refused": "Il server di posta ha rifiutato questo accesso prima di controllare il codice. Chiedi all'amministratore di controllare le impostazioni del client OAuth.",
+      "primary_sign_in_required": "Accedi prima al tuo account principale. Questo server si può aggiungere solo come account aggiuntivo."
     },
     "show_password": "Mostra password",
     "hide_password": "Nascondi password",
@@ -75,6 +78,19 @@
       "description": "This sign-in page was opened by an app on this device. Your sign-in for {username} will be handed to the app that registered the Bulwark link. Continue only if you started this from the Bulwark mobile app.",
       "confirm": "Hand over to the app",
       "cancel": "Stay in the webmail"
+    },
+    "web_app": {
+      "entry_title": "Inserisci il codice mostrato nel browser",
+      "code_label": "Codice",
+      "continue": "Continua",
+      "cancel": "Annulla",
+      "start_again": "Ricomincia",
+      "wrong_code": "Codice errato. {count, plural, one {Resta # tentativo} other {Restano # tentativi}}.",
+      "not_ready": "Completa prima l'accesso nel browser.",
+      "failed": "Accesso non riuscito. Riprova.",
+      "expired": "Questo accesso è scaduto.",
+      "display_title": "Inserisci questo codice in {app}",
+      "display_warning": "Inseriscilo solo in {app} su questo dispositivo. Non dare mai questo codice a nessuno."
     },
     "oauth_completing": "Completamento dell'accesso...",
     "oauth_error": {
@@ -138,6 +154,7 @@
     "filter_values_hint": "Per più valori, separali con virgole."
   },
   "sidebar": {
+    "sign_in_again": "Accedi di nuovo",
     "close": "Chiudi",
     "compose": "Scrivi",
     "compose_hint": "Scrivi (c)",
@@ -158,6 +175,7 @@
     "settings": "Impostazioni",
     "admin": "Admin",
     "files": "File",
+    "tasks": "Attività",
     "loading_mailboxes": "Caricamento caselle di posta...",
     "push_connected": "Aggiornamenti in tempo reale attivi",
     "push_disconnected": "Aggiornamenti in tempo reale non attivi",
@@ -211,6 +229,7 @@
     "show_fewer_tags": "Mostra meno",
     "folders": "Cartelle",
     "your_folders": "Le tue cartelle",
+    "favorites": "Preferiti",
     "create_folder": "Crea cartella",
     "show_more": "Altro",
     "show_fewer": "Riduci",
@@ -239,7 +258,9 @@
     "mv_add_another_account": "Aggiungi un altro account",
     "mv_manage_account": "Gestisci il tuo account",
     "mv_storage_used": "{percent}% di {total} utilizzato",
-    "accessibility": "Accessibilità"
+    "accessibility": "Accessibilità",
+    "folder_hidden": "Cartella nascosta. Puoi mostrarla di nuovo in Impostazioni › Cartelle ed etichette.",
+    "folder_hide_failed": "Impossibile nascondere la cartella."
   },
   "account_unread": {
     "others": "Non letti negli altri account: {count}",
@@ -350,7 +371,9 @@
     "sections": {
       "unread": "Da leggere",
       "everything_else": "Tutto il resto",
-      "unread_empty": "Hai letto tutti i messaggi della posta in arrivo."
+      "unread_empty": "Hai letto tutti i messaggi della posta in arrivo.",
+      "unread_newer": "Non letti più recenti",
+      "unread_older": "Non letti meno recenti"
     },
     "columns": {
       "from": "Da",
@@ -378,6 +401,8 @@
     "replied": "Risposto",
     "forwarded": "Inoltrato",
     "has_attachment": "Con allegato",
+    "high_importance": "Priorità alta",
+    "low_importance": "Priorità bassa",
     "conversations_range": "{from}–{to, number} di {total, number}",
     "conversations_count": "{count} di {total} conversazioni",
     "conversations_count_plus": "{count}+ conversazioni",
@@ -787,7 +812,8 @@
       "event_status_tentative": "Provvisorio",
       "event_status_cancelled": "Annullato",
       "collapse": "Nascondi dettagli",
-      "expand": "Mostra dettagli"
+      "expand": "Mostra dettagli",
+      "optional_role": "La tua partecipazione è facoltativa"
     },
     "previous": "Precedente",
     "next": "Successivo",
@@ -965,6 +991,50 @@
     "restore_to": "Riporta in {folder}",
     "delete_forever": "Elimina definitivamente"
   },
+  "team_mailboxes": {
+    "note": "Nota",
+    "add_note": "Aggiungi nota",
+    "field_label": "Nota",
+    "placeholder": "Nota per il team, @ per menzionare",
+    "chars_left": "{count, plural, one {Manca # carattere} many {Mancano # caratteri} other {Mancano # caratteri}}",
+    "too_long": "{count, plural, one {# carattere di troppo} many {# caratteri di troppo} other {# caratteri di troppo}}",
+    "sending": "Invio…",
+    "save_failed": "Impossibile salvare la nota.",
+    "retry": "Riprova",
+    "full": "Questa casella è piena. Rivolgiti all’amministratore.",
+    "read_only": "In questa casella non si possono salvare note. Rivolgiti all’amministratore.",
+    "read_only_member": "Qui puoi leggere le note, ma non scriverle.",
+    "offline": "Sei offline. Potrai scrivere note quando torni online.",
+    "team_only": "Solo il tuo team lo vede",
+    "list_label": "Note",
+    "delete": "Elimina nota",
+    "note_from": "Nota di {name}, {time}",
+    "new_note_from": "Nuova nota di {name}",
+    "deleted": "Nota eliminata",
+    "undo": "Annulla",
+    "delete_failed": "Impossibile eliminare la nota.",
+    "load_failed": "Impossibile caricare le note.",
+    "timeline_assigned": "{name} l’ha assegnato a {assignee}",
+    "timeline_took": "{name} se ne occupa",
+    "timeline_unassigned": "{name} ha rimosso l’assegnazione",
+    "timeline_unassigned_person": "{name} ha rimosso l’assegnazione a {assignee}",
+    "timeline_left": "{name} non se ne occupa più",
+    "timeline_done": "{name} l’ha segnato come fatto",
+    "timeline_reopened": "{name} l’ha riaperto",
+    "someone": "un membro del team",
+    "summary_count": "{count, plural, one {# nota} many {# note} other {# note}}",
+    "summary_latest": "{name}: {text}",
+    "row_count_new": "{count, plural, one {# nota, nuova} many {# note, nuove} other {# note, nuove}}",
+    "filter_label": "Filtro",
+    "filter_open": "Aperti",
+    "filter_mine": "Assegnati a me",
+    "filter_mentions": "Mi menzionano",
+    "filter_notes": "Con note",
+    "mention_list": "Persone di questo team",
+    "mentioned_you": "{name} ti ha menzionato in «{subject}»",
+    "mentioned_you_hidden": "Sei stato menzionato in una casella di team",
+    "show": "Mostra"
+  },
   "mail_p3_actions": {
     "move_to_inbox": "Sposta in Posta in arrivo",
     "delete_forever_title": "Eliminare per sempre questo messaggio?",
@@ -1027,6 +1097,7 @@
     "reply_all_to": "Rispondi a tutti",
     "forward_message": "Inoltra",
     "from": "Da",
+    "from_account": "Account: {name}",
     "to": "A",
     "cc": "Cc",
     "bcc": "CCN",
@@ -1103,6 +1174,12 @@
     "option_priority_high": "Alta",
     "option_priority_normal": "Normale",
     "option_priority_low": "Bassa",
+    "file_in": "Archivia in cartella",
+    "file_in_chosen": "Archivia in {folder}",
+    "file_in_hint": "Dopo l'invio, il tuo messaggio e quello a cui rispondi finiscono in questa cartella",
+    "file_in_none": "Non archiviare",
+    "file_in_failed": "Inviato, ma non è stato possibile archiviarlo in {folder}.",
+    "file_in_reply_elsewhere": "Originale spostato in {folder}. La risposta resta in Inviati, perché è partita da un altro account.",
     "validation": {
       "recipient_required": "Aggiungi un destinatario per inviare",
       "body_required": "Scrivi un messaggio o allega un file",
@@ -1131,6 +1208,7 @@
     "recipients_refused": "Non inviato: il server ha rifiutato {recipients}.",
     "recipients_partly_refused": "Il server ha rifiutato {recipients}. Gli altri destinatari ricevono il messaggio.",
     "send_offline": "Sembra che tu sia offline. Il messaggio è ancora qui, invialo di nuovo quando torni online.",
+    "archive_after_reply_queued": "Il messaggio verrà inviato quando tornerai online. L'originale resta in Posta in arrivo.",
     "formatting": "Formattazione",
     "send_recipients_rejected": "Non inviato: il server ha rifiutato tutti i destinatari.",
     "send_plugin_failed": "Non inviato: un plugin che gestisce l'invio non è riuscito o ha impiegato troppo tempo. Controlla la cartella Inviati prima di inviare di nuovo.",
@@ -1225,9 +1303,11 @@
       "link_text": "Testo",
       "link_invalid": "L'indirizzo non può contenere spazi",
       "table": "Tabella",
+      "format_painter": "Copia formattazione",
       "clear_formatting": "Cancella formattazione",
       "undo": "Annulla",
       "redo": "Ripeti",
+      "cell_background": "Sfondo cella",
       "add_row_above": "Aggiungi riga sopra",
       "add_row_below": "Aggiungi riga sotto",
       "add_column_before": "Aggiungi colonna prima",
@@ -1293,6 +1373,10 @@
       "plain_text": "[Immagine: {alt}]"
     }
   },
+  "upload_rate_limit": {
+    "retry_in": "Troppi caricamenti. Riprova tra {minutes, plural, one {# minuto} other {# minuti}}.",
+    "retry_later": "Troppi caricamenti. Riprova più tardi."
+  },
   "attachment_rename": {
     "rename": "Rinomina",
     "rename_named": "Rinomina {name}",
@@ -1312,6 +1396,7 @@
     "from_sub_address": "Usa un sottoindirizzo…",
     "from_edit_sender": "Modifica mittente…",
     "shortcut_insert_link": "Inserisci link",
+    "shortcut_paste_plain": "Incolla come testo semplice",
     "shortcut_save_draft": "Salva bozza",
     "shortcut_show_cc": "Mostra Cc",
     "shortcut_show_bcc": "Mostra Ccn"
@@ -1333,6 +1418,7 @@
     "success": "Successo",
     "cancel": "Annulla",
     "save": "Salva",
+    "ready_to_save": "Pronto da salvare",
     "delete": "Elimina",
     "edit": "Modifica",
     "close": "Chiudi",
@@ -1696,6 +1782,7 @@
         "extra_compact": "Molto compatto",
         "compact": "Compatto",
         "regular": "Normale",
+        "regular_no_avatars": "Normale senza avatar",
         "comfortable": "Comodo"
       },
       "interface_layout": {
@@ -1726,6 +1813,13 @@
         "label": "Selettore account in cima alla barra laterale",
         "description": "Mostra il selettore account sopra le cartelle e il pulsante rotondo Scrivi sull'elenco dei messaggi. Disattivalo per mettere invece Scrivi sopra le cartelle."
       },
+      "compose_placement": {
+        "label": "Pulsante Scrivi",
+        "description": "Dove si trova il pulsante Scrivi su un computer. Sul telefono è sempre sopra l'elenco dei messaggi.",
+        "floating": "Sopra l'elenco dei messaggi",
+        "sidebar": "In cima alla barra delle cartelle",
+        "rail": "In cima alla barra di navigazione"
+      },
       "show_rail_account_list": {
         "label": "Mostra avatar account nella barra di navigazione",
         "description": "Visualizza i cerchi degli account individuali nella parte inferiore della barra di navigazione per un cambio rapido, con un pulsante di disconnessione sotto."
@@ -1739,7 +1833,9 @@
         },
         "include_group": {
           "label": "Includi le caselle di gruppo",
-          "description": "Includi anche le caselle condivise o di gruppo nella vista unificata."
+          "description": "Includi anche le caselle condivise o di gruppo nella vista unificata.",
+          "accounts_label": "Caselle condivise nella casella unificata",
+          "accounts_description": "Togli la spunta a una casella che non leggi ogni giorno. Resta nella barra laterale."
         }
       },
       "all_mail": {
@@ -1815,6 +1911,8 @@
       "title": "Etichette e-mail",
       "description": "Crea etichette per ordinare i messaggi. Le etichette vengono salvate con i messaggi sul server.",
       "add_keyword": "Aggiungi etichetta",
+      "sort_az": "Ordina A–Z",
+      "sorted": "Etichette ordinate dalla A alla Z",
       "empty": "Ancora nessuna etichetta.",
       "label_field": "Nome visualizzato",
       "label_placeholder": "es. Lavoro, Personale, Urgente",
@@ -2016,9 +2114,19 @@
     "email_behavior": {
       "inbox_type": {
         "label": "Tipo di posta in arrivo",
-        "description": "\"Prima i non letti\" mostra i 25 messaggi non letti più recenti in una sezione sopra il resto della posta in arrivo",
+        "description": "\"Prima i non letti\" mostra i messaggi non letti più recenti in una sezione sopra il resto della posta in arrivo",
         "default": "Predefinito",
         "unread_first": "Prima i non letti"
+      },
+      "unread_section_size": {
+        "label": "Messaggi non letti mostrati",
+        "description": "Quanti dei messaggi non letti più recenti mostra la sezione \"Prima i non letti\"",
+        "5": "5 messaggi",
+        "10": "10 messaggi",
+        "15": "15 messaggi",
+        "20": "20 messaggi",
+        "25": "25 messaggi",
+        "50": "50 messaggi"
       },
       "clear_search_on_folder_change": {
         "label": "Cancella la ricerca quando cambi cartella",
@@ -2033,6 +2141,10 @@
       "request_read_receipt": {
         "label": "Richiedi conferme di lettura per impostazione predefinita",
         "description": "Attiva in anticipo la richiesta di conferma di lettura durante la composizione di un nuovo messaggio."
+      },
+      "request_dsn": {
+        "label": "Richiedi notifiche di consegna per impostazione predefinita",
+        "description": "Attiva la notifica di consegna per ogni messaggio che scrivi, se il tuo server di posta la offre."
       },
       "read_receipt_response": {
         "label": "Rispondi alle richieste di conferma di lettura",
@@ -2116,6 +2228,12 @@
         "label": "Risposta rapida",
         "description": "Mostra la casella di risposta rapida sotto i messaggi."
       },
+      "reply_quote": {
+        "label": "Testo citato nelle risposte",
+        "description": "Compresso nasconde i messaggi citati dietro •••. Espanso li mostra per intero quando apri una risposta.",
+        "collapsed": "Compresso",
+        "expanded": "Espanso"
+      },
       "auto_select_reply_identity": {
         "label": "Seleziona automaticamente l'indirizzo di risposta",
         "description": "Quando rispondi, invia dall’indirizzo a cui è stato inviato il messaggio."
@@ -2164,6 +2282,10 @@
         "label": "Mostra gli allegati nell'elenco",
         "description": "Mostra i file allegati sotto ogni messaggio per aprirli direttamente dall'elenco. La graffetta resta visibile in ogni caso."
       },
+      "show_tag_chips": {
+        "label": "Mostra le etichette nell'elenco",
+        "description": "Mostra le etichette accanto al mittente o all'oggetto nell'elenco dei messaggi"
+      },
       "attachment_click_action": {
         "label": "Azione al clic sugli allegati",
         "description": "Scegli se facendo clic su un allegato si apre un'anteprima o si avvia subito il download",
@@ -2180,7 +2302,7 @@
       },
       "always_light_mode": {
         "label": "Mostra sempre le email in modalità chiara",
-        "description": "Visualizza il contenuto delle email in modalità chiara anche quando l'app è in modalità scura, evitando problemi di conversione"
+        "description": "Mostra le email, e il testo che scrivi, su sfondo chiaro anche quando l'app è in modalità scura"
       },
       "external_content": {
         "label": "Contenuti esterni",
@@ -2257,6 +2379,10 @@
         "label": "Avviso segnaposto",
         "description": "Chiedi conferma prima di inviare un messaggio che contiene ancora segnaposto come [TIME] o [Il tuo nome], campi del modello vuoti o testo incompleto come TODO o TBD."
       },
+      "archive_after_reply": {
+        "label": "Archivia dopo la risposta",
+        "description": "Quando rispondi a un messaggio in Posta in arrivo o lo inoltri, viene archiviato dopo l'invio del tuo messaggio."
+      },
       "recipient_mentions": {
         "label": "Menziona i destinatari con @",
         "description": "Digitando @ nel messaggio vengono proposti i destinatari e viene inserito il nome di quello scelto. Invio o Tab seleziona il nome evidenziato."
@@ -2267,6 +2393,10 @@
         "to": "Aggiungi in A",
         "cc": "Aggiungi in CC",
         "off": "Solo destinatari"
+      },
+      "shared_sent_recipients": {
+        "label": "Suggerisci destinatari dalle caselle condivise",
+        "description": "Quando invii dall'indirizzo di una casella condivisa, vengono proposte anche le persone a cui quella casella ha scritto. All'accesso vengono letti i messaggi recenti nella cartella Inviati di ogni casella condivisa."
       },
       "hide_inline_image_attachments": {
         "label": "Nascondi le immagini inline dagli allegati",
@@ -2282,6 +2412,16 @@
         "off": "Disattivato",
         "seconds": "{seconds} secondi",
         "unsupported": "L’account corrente non dichiara il supporto all’invio ritardato. L’impostazione resta salvata per altri account."
+      },
+      "mark_read_on_reply": {
+        "label": "Segna come letto quando rispondo o inoltro",
+        "description": "Un messaggio a cui rispondi o che inoltri viene segnato come letto, anche quando i messaggi non vengono mai segnati come letti all'apertura."
+      },
+      "message_double_click": {
+        "label": "Doppio clic su un messaggio",
+        "description": "Cosa fa un doppio clic su un messaggio nell'elenco.",
+        "reading_pane": "Apri nel riquadro di lettura",
+        "new_window": "Apri in una nuova finestra"
       },
       "return_to_list_after_action": {
         "label": "Torna all'elenco dopo l'eliminazione, l'archiviazione, lo spostamento o il contrassegno come non letto",
@@ -2440,6 +2580,9 @@
         "count": "{count, plural, one {# indirizzo} other {# indirizzi}}",
         "empty": "Ancora nessun indirizzo mascherato.",
         "website": "Sito web (facoltativo)",
+        "domain": "Dominio",
+        "domain_default": "Dominio predefinito",
+        "domain_not_allowed": "Il server non consente indirizzi mascherati su questo dominio per il tuo account. Scegli un altro dominio.",
         "description": "Descrizione (facoltativa)",
         "no_website": "Non specificato",
         "enabled": "Attivo",
@@ -2562,6 +2705,7 @@
         "enable_tooltip": "Abilita la crittografia con questa chiave",
         "configure_title": "Abilita la crittografia con questa chiave",
         "enable_button": "Abilita",
+        "in_use": "In uso",
         "disable_tooltip": "Disabilita la crittografia",
         "disable_title": "Disattivare la crittografia a riposo?",
         "disable_message": "D'ora in poi la nuova posta viene salvata senza crittografia.",
@@ -2775,7 +2919,16 @@
       "error_delete": "Impossibile eliminare la cartella",
       "error_delete_has_children": "Impossibile eliminare la cartella: contiene ancora sottocartelle. Eliminale o spostale prima.",
       "error_delete_has_email": "Impossibile eliminare la cartella: contiene ancora email. Spostale o eliminale prima.",
-      "error_role": "Impossibile aggiornare il ruolo della cartella"
+      "error_role": "Impossibile aggiornare il ruolo della cartella",
+      "hide_unsubscribed": {
+        "label": "Nascondi le cartelle non sottoscritte",
+        "description": "Le cartelle di cui annulli la sottoscrizione qui o in un'altra app, come Thunderbird, escono dalla barra laterale. La loro posta resta sul server."
+      },
+      "show_folder": "Mostra nella barra laterale",
+      "hide_folder": "Nascondi dalla barra laterale",
+      "show_folder_named": "Mostra {name} nella barra laterale",
+      "hide_folder_named": "Nascondi {name} dalla barra laterale",
+      "error_subscription": "Impossibile mostrare o nascondere la cartella."
     },
     "advanced": {
       "debug_mode": {
@@ -2804,7 +2957,9 @@
       },
       "settings_sync": {
         "label": "Sincronizzazione impostazioni",
-        "description": "Sincronizza le impostazioni tra browser e dispositivi"
+        "description": "Sincronizza le impostazioni tra browser e dispositivi",
+        "replaced": "{count, plural, one {# impostazione di questo browser ora segue} other {# impostazioni di questo browser ora seguono}} il tuo account.",
+        "keep_mine": "Usa quelle di questo browser"
       },
       "sender_favicons": {
         "label": "Favicon dei mittenti",
@@ -2989,16 +3144,12 @@
       "loading": "Caricamento filtri...",
       "not_supported": "Il tuo server di posta non supporta i filtri email.",
       "rule_name": "Nome della regola",
-      "rule_name_placeholder": "es. Ordina newsletter",
       "match_all": "Corrisponde a tutte le condizioni",
       "match_any": "Corrisponde a una qualsiasi condizione",
       "conditions": "Condizioni",
       "add_condition": "Aggiungi condizione",
       "actions": "Azioni",
-      "add_action": "Aggiungi azione",
       "remove_condition": "Rimuovi condizione",
-      "remove_action": "Rimuovi azione",
-      "stop_processing": "Non applicare le regole successive",
       "include_spam": "Sposta anche i messaggi contrassegnati come spam",
       "attachment_type_placeholder": "es. pdf, doc, jpg",
       "value_placeholder_multi": "Valore (più valori separati da virgole)",
@@ -3008,6 +3159,7 @@
         "from": "Da",
         "to": "A",
         "cc": "Cc",
+        "delivered_to": "Consegnato a",
         "subject": "Oggetto",
         "header": "Intestazione personalizzata",
         "size": "Dimensione",
@@ -3057,7 +3209,6 @@
       "condition_value": "Valore della condizione",
       "header_placeholder": "es. X-Mailing-List",
       "size_bytes": "Dimensione in byte",
-      "size_placeholder": "es. 1000000",
       "system_managed": "Regola gestita dal sistema",
       "opaque_warning": "Questo script è stato modificato al di fuori del costruttore visuale. È disponibile solo la modifica Sieve grezza.",
       "open_sieve_editor": "Apri editor Sieve",
@@ -3080,7 +3231,6 @@
       "reset_warning": "Questo eliminerà lo script attuale e ricomincerà da zero.",
       "reset_title": "Tornare all'editor visuale?",
       "confirm_reset": "Ripristina",
-      "validation_empty_name": "Il nome della regola è obbligatorio",
       "validation_empty_conditions": "È necessaria almeno una condizione con un valore",
       "validation_empty_actions": "È necessaria almeno un'azione",
       "validation_action_folder": "Seleziona una cartella per questa azione",
@@ -3114,6 +3264,8 @@
       },
       "origin_external": "Esterno",
       "managed_by_tooltip": "Gestito da {source}. Modificalo in quell'app o usa l'editor Sieve grezzo.",
+      "server_rules": "Regole del server",
+      "server_rules_description": "Le ha aggiunte il tuo provider di posta. Vengono eseguite prima dei tuoi filtri e qui non si possono modificare.",
       "quick_rule_names": {
         "move_sender": "Sposta da {sender} a {folder}",
         "move_domain": "Sposta da @{domain} a {folder}",
@@ -3131,8 +3283,6 @@
       "suggest_cc": "Cc {address}",
       "suggest_list": "List-Id",
       "suggest_domain": "@{domain}",
-      "apply_existing": "Applica anche ai messaggi già presenti in questa cartella",
-      "apply_existing_unsupported": "Solo le regole che controllano mittente, destinatari, oggetto o intestazioni, e che spostano, copiano, segnano come letto, contrassegnano con stella o etichettano, si possono applicare ai messaggi esistenti.",
       "period_title": "Periodo",
       "period_start": "Data di inizio",
       "period_end": "Data di fine",
@@ -3141,13 +3291,46 @@
       "period_hint": "Si applica ai messaggi che arrivano in questo periodo. Lascia un campo vuoto per non limitare quell'estremo.",
       "validation_period_empty": "Inserisci una data di inizio o di fine per il periodo",
       "validation_period_invalid": "Inserisci una data valida con l'ora per il periodo oppure lascia vuoto il campo",
-      "apply_existing_period": "Una regola con periodo agisce solo sui messaggi che arrivano al suo interno, quindi non si può applicare ai messaggi esistenti.",
-      "apply_existing_in": "Applica anche ai messaggi già in {folder}",
-      "apply_existing_count": "{count, plural, one {Applica anche al # messaggio già in {folder}} other {Applica anche ai # messaggi già in {folder}}}",
-      "apply_existing_none": "Nessun messaggio in {folder} corrisponde ancora a questa regola.",
       "period_status_scheduled": "programmata",
       "period_status_active": "attiva",
-      "period_status_expired": "scaduta"
+      "period_status_expired": "scaduta",
+      "editor": {
+        "if": "Se è soddisfatta",
+        "match_all": "ognuna",
+        "match_any": "una qualsiasi",
+        "of_conditions": "di queste condizioni",
+        "match_type": "Quali condizioni devono essere soddisfatte",
+        "condition_number": "Condizione {number}",
+        "comparison": "Confronto",
+        "size_unit": "Unità",
+        "has_attachment": "Ha un allegato",
+        "attachment_type": "Allegato di tipo",
+        "size_units": {
+          "bytes": "byte",
+          "kb": "KB",
+          "mb": "MB"
+        },
+        "continue_rules": "Continua ad applicare le altre regole",
+        "skip_rule": "Salta questa regola",
+        "matching": "{count, plural, =0 {Nessun messaggio corrisponde} one {# messaggio corrisponde} other {# messaggi corrispondono}}",
+        "matching_partial": "{count, plural, =0 {Nessun messaggio recente corrisponde} other {#+ messaggi corrispondono}}",
+        "checking": "Ricerca dei messaggi corrispondenti…",
+        "tags": "Etichette",
+        "attachment_type_invalid": "Inserisci un'estensione di file, ad esempio pdf",
+        "action_conflict": "Elimina silenziosamente e Rifiuta non si possono combinare con Sposta, Copia o Mantieni, né tra loro",
+        "apply_to": "Applica a",
+        "apply_new": "Solo la posta nuova",
+        "apply_folder": "La posta nuova e {folder}",
+        "apply_folder_count": "La posta nuova e {folder} ({count})",
+        "apply_all": "La posta nuova e tutta la posta",
+        "apply_all_count": "La posta nuova e tutta la posta ({count})",
+        "applying": "Applicazione di «{name}»…",
+        "trash_title": "Spostare la posta esistente nel cestino?",
+        "trash_confirm": "{count, plural, one {Così # messaggio esistente viene spostato nel cestino.} other {Così # messaggi esistenti vengono spostati nel cestino.}}",
+        "trash_confirm_partial": "{count, plural, =0 {Così ogni messaggio esistente che corrisponde alla regola viene spostato nel cestino.} other {Così #+ messaggi esistenti vengono spostati nel cestino.}}",
+        "trash_button": "Salva e sposta nel cestino",
+        "delivered_to_new_only": "Questa regola vale solo per la posta nuova. La posta consegnata non conserva l'indirizzo a cui è stata consegnata."
+      }
     },
     "templates": {
       "title": "Modelli email",
@@ -3383,8 +3566,9 @@
       },
       "reading_width": {
         "label": "Larghezza di lettura",
-        "description": "Limita le righe nei messaggi a circa 80 caratteri, così gli occhi non devono spostarsi troppo.",
+        "description": "Impedisce ai messaggi di allargarsi su tutto lo schermo largo, così gli occhi non devono spostarsi troppo.",
         "full": "Larghezza intera",
+        "centered": "Centrato",
         "comfortable": "Circa 80 caratteri"
       },
       "reading_mask": {
@@ -3598,6 +3782,7 @@
       "text_size": "dimensione carattere testo più grande zoom ingrandire",
       "vacation": "risposta automatica fuori sede assente ferie vacanza autoreply",
       "two_factor": "2FA due fattori due passaggi MFA OTP autenticatore codice monouso",
+      "dsn": "DSN notifica di stato della consegna rapporto di consegna ricevuta di consegna",
       "encryption": "S/MIME smime PGP OpenPGP crittografia certificato",
       "password": "password cambia password nuova password",
       "offline": "offline senza connessione senza internet scaricare archiviazione sincronizzare",
@@ -3952,15 +4137,19 @@
     "move_to_dialog": "Sposta in…",
     "go_to_folder": "Vai a {folder}",
     "copy_to_account": "Copia in account",
+    "copy_to": "Copia in",
     "remove_from_folder": "Rimuovi da questa cartella",
     "archive": "Archivia",
     "delete": "Elimina",
+    "delete_conversation": "Elimina conversazione",
+    "delete_conversation_forever": "Elimina definitivamente la conversazione",
     "mark_as_spam": "Segnala come spam",
     "not_spam": "Non spam",
     "tag": "Etichetta",
     "items_selected": "{count} messaggi selezionati",
     "forward_as_attachments": "Inoltra come allegati",
     "edit_draft": "Modifica bozza",
+    "edit_as_new": "Modifica come nuovo",
     "cancel_scheduled_send": "Annulla invio",
     "reschedule_send": "Riprogramma",
     "cancel_and_edit": "Annulla e modifica",
@@ -3975,6 +4164,9 @@
       "block": "{count, plural, one {Blocca mittente} other {Blocca # mittenti}}",
       "no_junk": "Questo account non ha una cartella Posta indesiderata",
       "create": "Crea regola…",
+      "add_sender_to_rule": "Aggiungi {sender} a una regola",
+      "sender_already_present": "Già presente in questa regola",
+      "no_rule_fits": "Nessuna regola a cui aggiungerlo",
       "manage": "Gestisci regole",
       "senders_count": "{count, plural, one {# mittente} other {# mittenti}}",
       "cross_account": "Seleziona messaggi di un solo account",
@@ -3983,9 +4175,41 @@
       "load_failed": "Impossibile caricare le regole",
       "none": "Nessuna regola",
       "new_mail_only": "Solo per i nuovi messaggi",
+      "cannot_run": "Solo le regole che spostano, copiano, segnano come letto, contrassegnano con stella, etichettano o scartano si possono applicare ai messaggi esistenti, e solo se non controllano il corpo, «Consegnato a» o un'espressione regolare.",
       "running": "Esecuzione di «{name}» su {folder}…"
     },
     "find_emails_from": "Trova email da {name}"
+  },
+  "team_assign": {
+    "dialog_title": "Assegna a",
+    "search_label": "Nome o indirizzo",
+    "you": "Tu",
+    "people": "Persone",
+    "no_one_found": "Nessuno trovato.",
+    "cancel": "Annulla",
+    "chip_me": "Io",
+    "chip_assigned": "Assegnato",
+    "chip_more": "{name} +{count}",
+    "assigned_to": "Assegnato a {name}",
+    "assigned_to_you": "Assegnato a te",
+    "assigned_unknown": "Assegnato a un membro del team",
+    "done": "Fatto",
+    "marked_done": "Segnato come fatto",
+    "no_longer_assigned": "Non più assegnato",
+    "reopened": "Riaperto",
+    "change_failed": "Impossibile modificare il messaggio. Riprova.",
+    "assign_to_me": "Assegna a me",
+    "assign_to": "Assegna a…",
+    "unassign": "Rimuovi assegnazione",
+    "mark_done": "Segna come fatto",
+    "reopen": "Riapri",
+    "unassign_me": "Rimuovi la mia assegnazione",
+    "save": "Salva",
+    "assignees_changed": "Assegnazione modificata",
+    "unassigned_person": "{name} non è più assegnato",
+    "add_assignee": "Assegna",
+    "remove_assignee": "Rimuovi l'assegnazione a {name}",
+    "assignees_label": "Assegnato a"
   },
   "menuMove": {
     "filter_placeholder": "Cerca una cartella",
@@ -4010,6 +4234,8 @@
     "hide_shared_account": "Nascondi dalla barra laterale",
     "move_shared_account_up": "Sposta su",
     "move_shared_account_down": "Sposta giù",
+    "add_to_favorites": "Aggiungi ai preferiti",
+    "remove_from_favorites": "Rimuovi dai preferiti",
     "mute_notifications": "Disattiva notifiche",
     "unmute_notifications": "Riattiva notifiche",
     "mute_account_notifications": "Disattiva notifiche per questo account",
@@ -4019,6 +4245,8 @@
     "mark_all_confirm_message": "Segnare tutti i messaggi non letti del tuo account personale come letti?",
     "empty_all_confirm_title": "Svuota il cestino di tutti gli account",
     "empty_all_confirm_message": "Eliminare per sempre {count, plural, one {il messaggio} other {tutti i # messaggi}} nel cestino di tutti i tuoi account? Non si può annullare.",
+    "empty_all_confirm_shared": "Sono inclusi anche gli account condivisi {accounts}.",
+    "empty_all_confirm_kept": "Il cestino di {accounts} resta com'è, perché lì non puoi eliminare.",
     "toast_emptied_all": "Cestino svuotato su tutti gli account",
     "toast_error_empty_all_partial": "Cestino svuotato, ma alcuni account non sono riusciti",
     "toast_error_empty_all": "Impossibile svuotare il cestino",
@@ -4047,7 +4275,8 @@
     "delete_with_contents_confirm": "Elimina cartella e messaggi",
     "placeholder_folder_name": "Nome cartella",
     "create": "Crea",
-    "rename_confirm": "Rinomina"
+    "rename_confirm": "Rinomina",
+    "hide_folder": "Nascondi dalla barra laterale"
   },
   "mail_p2_folders": {
     "all_folders": "Tutte le cartelle",
@@ -4055,6 +4284,12 @@
     "empty_spam": "Svuota spam",
     "empty_trash_confirm": "Eliminare per sempre {count, plural, one {il messaggio} other {tutti i # messaggi}} nel cestino? Non si può annullare.",
     "empty_spam_confirm": "Eliminare per sempre {count, plural, one {il messaggio} other {tutti i # messaggi}} nello spam? Non si può annullare.",
+    "empty_folder": "Svuota cartella…",
+    "empty_folder_title": "Svuotare {folder}?",
+    "empty_folder_confirm_trash": "Spostare {count, plural, one {il messaggio} other {tutti i # messaggi}} di {folder} nel cestino?",
+    "empty_folder_confirm_delete": "Eliminare per sempre {count, plural, one {il messaggio} other {tutti i # messaggi}} di {folder}? Non si può annullare.",
+    "empty_folder_move": "Sposta nel cestino",
+    "empty_folder_delete": "Elimina per sempre",
     "title_all_accounts": "{name} ({count}, {total} in tutti gli account)",
     "title_all_accounts_only": "{name} ({total} in tutti gli account)"
   },
@@ -4144,7 +4379,7 @@
     "return_to_list_follows_layout": "Finché non lo modifichi, segue il layout: disattivato quando l'elenco e il messaggio sono affiancati, attivato negli altri casi."
   },
   "mail_p3_conv": {
-    "sidebar_account_switcher_description": "Mostra il selettore account sopra le cartelle, con Scrivi sotto. Disattivalo per mettere Scrivi al suo posto."
+    "sidebar_account_switcher_description": "Mostra il selettore account sopra le cartelle. Disattivalo per cambiare account con il tuo avatar nella barra di navigazione."
   },
   "mail_p2_conv": {
     "show_message": "Mostra il messaggio",
@@ -4289,6 +4524,10 @@
     "warning_attachment": "Menziona \"{keyword}\", ma non c'è nessun file allegato",
     "warning_placeholders": "Testo segnaposto che i destinatari vedranno:",
     "warning_proofreading": "Errori di ortografia o grammatica aperti: {count}",
+    "warning_account": "Risposta da {sending}, ma il messaggio è arrivato a {received}",
+    "account_warning_title": "Rispondere da un altro account?",
+    "account_warning_message": "Questo messaggio è arrivato a {received}. La risposta verrà inviata da {sending}.",
+    "account_warning_back": "Cambia il mittente",
     "empty_text_title": "Inviare senza testo?",
     "empty_text_message": "Questo messaggio non ha testo né allegati. Inviarlo comunque?",
     "scheduled_for": "Programmato per {when}",
@@ -4375,7 +4614,11 @@
         "resource": "Risorsa",
         "location": "Luogo",
         "other": "Altro"
-      }
+      },
+      "filter_label": "Mostra",
+      "filter_all": "Tutti",
+      "filter_people": "Persone",
+      "filter_groups": "Gruppi"
     },
     "title": "Contatti",
     "disabled_title": "I contatti sono stati disattivati dall'amministratore",
@@ -4463,6 +4706,7 @@
       "languages": "Lingue",
       "categories": "Categorie",
       "related_contacts": "Contatti correlati",
+      "groups": "Gruppi",
       "crypto_keys": "Chiavi crittografiche",
       "no_contact_selected": "Seleziona un contatto per vedere i dettagli",
       "compose_email": "Invia email",
@@ -4513,6 +4757,8 @@
       "role_label": "Role",
       "language_label": "Language",
       "related_default_label": "Related",
+      "related_unknown": "Contatto sconosciuto",
+      "related_remove": "Rimuovi dai contatti correlati",
       "more_actions": "Altre azioni",
       "age_years": "{count, plural, one {1 anno} other {# anni}}",
       "years_since": "{count, plural, one {1 anno fa} other {# anni fa}}"
@@ -4558,6 +4804,9 @@
       "phone_pager": "Cercapersone",
       "phone_video": "Video",
       "phone_text": "SMS",
+      "phone_custom": "Personalizzato…",
+      "phone_custom_label": "Tipo personalizzato",
+      "phone_custom_placeholder": "es. Auto",
       "organization": "Organizzazione",
       "organization_placeholder": "Nome azienda",
       "department": "Reparto",
@@ -4890,9 +5139,31 @@
       "end_time": "Ora di fine",
       "all_day_event": "Evento giornata intera",
       "calendar_select": "Calendario",
+      "show_as": "Mostra come",
+      "show_as_busy": "Occupato",
+      "show_as_free": "Libero",
+      "shown_free": "Mostrato come libero",
+      "visibility": "Visibilità",
+      "visibility_public": "Pubblico",
+      "visibility_private": "Privato",
+      "visibility_secret": "Nascosto",
+      "visibility_hint_public": "Le persone con cui condividi il calendario vedono i dettagli.",
+      "visibility_hint_private": "Le persone con cui condividi il calendario vedono solo l'orario.",
+      "visibility_hint_secret": "Le persone con cui condividi il calendario non vedono l'evento, e l'orario resta libero.",
+      "visibility_series": "Vale per tutte le ripetizioni.",
+      "status": "Stato",
+      "status_confirmed": "Confermato",
+      "status_tentative": "Provvisorio",
+      "status_cancelled": "Annullato",
+      "color_calendar": "Usa il colore del calendario",
+      "overlap": "Si sovrappone a {title} ({details})",
+      "overlap_plain": "Si sovrappone a {title}",
+      "overlap_more": "E altri {count}",
       "save": "Salva",
       "cancel": "Annulla",
-      "color": "Colore"
+      "color": "Colore",
+      "expand": "Espandi",
+      "restore_size": "Ripristina dimensioni"
     },
     "participants": {
       "availability": {
@@ -4931,7 +5202,9 @@
       "you_attendee": "Sei un partecipante",
       "no_participants": "Nessun partecipante",
       "limit_warning": "Più di {max, plural, one {# partecipante} other {# partecipanti}}, organizzatore incluso: il server potrebbe rifiutarsi di salvare questo evento. Un amministratore può aumentare il limite.",
-      "count": "{count, plural, one {# partecipante} other {# partecipanti}}"
+      "count": "{count, plural, one {# partecipante} other {# partecipanti}}",
+      "optional": "Facoltativo",
+      "optional_role": "facoltativo"
     },
     "recurrence": {
       "title": "Ricorrenza",
@@ -5009,6 +5282,16 @@
       "subscription_title": "Annullare l'abbonamento al calendario?",
       "confirm": "Elimina"
     },
+    "attachments": {
+      "title": "Allegati",
+      "add": "Aggiungi file",
+      "remove": "Rimuovi {name}",
+      "download": "Scarica {name}",
+      "unnamed": "Allegato",
+      "download_failed": "Impossibile scaricare l'allegato.",
+      "upload_failed": "Impossibile caricare un file. L'evento non è stato salvato.",
+      "too_large": "\"{name}\" supera la dimensione consentita dal server ({max} per file)"
+    },
     "alerts": {
       "title": "Promemoria",
       "none": "Nessun promemoria",
@@ -5046,6 +5329,10 @@
       "working_days": "Giorni lavorativi",
       "title": "Impostazioni calendario",
       "default_view": "Il calendario si apre in",
+      "default_event_length": "Durata predefinita degli eventi",
+      "default_event_length_desc": "Quanto dura un nuovo evento quando fai clic su un orario del calendario o ne crei uno.",
+      "event_length_minutes": "{minutes} minuti",
+      "event_length_hours": "{hours, plural, one {# ora} other {# ore}}",
       "week_starts_on": "La settimana inizia il",
       "time_format": "Formato ora",
       "default_calendar": "Calendario predefinito",
@@ -5075,6 +5362,8 @@
       "enable_tasks_desc": "Mostra una vista attività nel calendario per gestire le cose da fare",
       "show_tasks_on_calendar": "Mostra attività nel calendario",
       "show_tasks_on_calendar_desc": "Mostra le attività nelle viste mensile, settimanale e giornaliera del calendario",
+      "show_tasks_app": "Attività come app separata",
+      "show_tasks_app_desc": "Le attività hanno una propria icona nella barra delle app invece di una vista del calendario",
       "hover_preview": "Anteprima al passaggio del mouse",
       "hover_preview_desc": "Mostra un popover dettagliato al passaggio del mouse sugli eventi del calendario",
       "hover_preview_instant": "Istantaneo",
@@ -5193,6 +5482,15 @@
       "title": "Gestione calendari",
       "description": "Crea, rinomina e personalizza i tuoi calendari. Fai clic destro su un calendario nella barra laterale per cambiarne rapidamente il colore.",
       "description_touch": "Crea, rinomina e personalizza i tuoi calendari.",
+      "hide_unsubscribed": {
+        "label": "Nascondi i calendari condivisi a cui non sei iscritto",
+        "description": "I calendari che altri condividono con te compaiono in Calendario quando ti iscrivi nell'elenco qui sotto."
+      },
+      "subscribe": "Iscriviti",
+      "unsubscribe": "Annulla iscrizione",
+      "subscribe_named": "Iscriviti a {name}",
+      "unsubscribe_named": "Annulla l'iscrizione a {name}",
+      "error_subscription": "Impossibile modificare l'iscrizione",
       "name": "Nome",
       "name_placeholder": "Nome del calendario",
       "color": "Colore",
@@ -5317,6 +5615,8 @@
       "cancel": "Annulla",
       "save": "Salva",
       "quick_add_placeholder": "Aggiungi un'attività...",
+      "add_subtask": "Aggiungi sottoattività…",
+      "subtask_of": "Sottoattività di {title}",
       "due_today": "Scade oggi",
       "due_tomorrow": "Scade domani",
       "overdue": "Scaduta"
@@ -5385,7 +5685,13 @@
       "results": "{count, plural, one {# evento trovato} other {# eventi trovati}}"
     },
     "mini_has_events": "ha eventi",
-    "mini_week_number": "Settimana {week}"
+    "mini_week_number": "Settimana {week}",
+    "move_confirm_organizer_title": "Spostare «{title}» a {when}?",
+    "move_confirm_organizer_message": "I partecipanti riceveranno un aggiornamento e dovranno accettare il nuovo orario.",
+    "move_confirm_organizer_confirm": "Sposta e avvisa",
+    "move_confirm_attendee_title": "Spostare «{title}» solo nel tuo calendario?",
+    "move_confirm_attendee_message": "Non sei l'organizzatore. Per l'organizzatore e gli altri partecipanti la riunione resta all'orario previsto, e il prossimo aggiornamento dell'organizzatore sovrascriverà la tua modifica.",
+    "move_confirm_attendee_confirm": "Sposta la mia copia"
   },
   "ux_pim_calendar": {
     "task_lists": "Elenchi attività",
@@ -5412,7 +5718,12 @@
     "task_list_not_in_calendar": "{name} (elenco attività, non visibile nel calendario)",
     "copy_to_account": "Copia in {address}",
     "copied_to_account": "Copiato in {address}",
-    "delete_original": "Elimina l'originale"
+    "delete_original": "Elimina l'originale",
+    "copy_to_calendar": "Copia in un calendario…",
+    "copy_to_calendar_title": "Copia in un calendario",
+    "copy_to_calendar_hint": "La copia è un tuo evento. Le modifiche all'originale non la cambiano.",
+    "copy_button": "Copia",
+    "copied_to_calendar": "Copiato in {calendar}"
   },
   "calendar_offline": {
     "split_needs_server": "Questa modifica richiede una connessione al server. Per ora modifica solo questo evento, oppure riprova quando sei di nuovo online."
@@ -5446,6 +5757,19 @@
     "week_all_days": "Mostra tutta la settimana",
     "week_days_short": "{count, plural, one {# giorno} other {# giorni}}",
     "print": "Stampa…"
+  },
+  "saved_searches": {
+    "title": "Ricerche salvate",
+    "save": "Salva ricerca",
+    "update": "Aggiorna ricerca salvata",
+    "name": "Nome della ricerca",
+    "rename": "Rinomina ricerca salvata",
+    "rename_item": "Rinomina…",
+    "delete": "Elimina ricerca salvata",
+    "confirm_delete": "Eliminare la ricerca salvata «{name}»?",
+    "actions": "Azioni per {name}",
+    "plugin_filter": "Rimuovi il filtro del plugin per salvare questa ricerca.",
+    "account_scope": "Apri una cartella dell’account di posta attivo per salvare una ricerca."
   },
   "advanced_search": {
     "title": "Ricerca avanzata",
@@ -5492,6 +5816,7 @@
     "search": "Cerca",
     "not_starred": "Non preferiti",
     "no_attachment": "Senza allegati",
+    "no_tags": "Senza etichette",
     "any_time": "Qualsiasi data",
     "past_week": "Ultima settimana",
     "past_month": "Ultimo mese",
@@ -5614,6 +5939,11 @@
     "zipping": "Preparazione di {name}",
     "download_canceled": "Download annullato",
     "zip_error": "Impossibile scaricare {name}",
+    "download_to_folder": "Scarica in una cartella…",
+    "downloading_to_folder": "Download in {folder}",
+    "downloaded_to_folder": "{count, plural, one {# file salvato in {folder}.} other {# file salvati in {folder}.}}",
+    "downloaded_to_folder_partial": "Salvati {saved} file su {total} in {folder}.",
+    "download_to_folder_failed": "Impossibile salvare i file in {folder}.",
     "not_available": "L'archiviazione file non è disponibile su questo server",
     "cancel": "Annulla",
     "create": "Crea",
@@ -6118,7 +6448,33 @@
     "answer_for": "Rispondi per {name}",
     "no_write": "Puoi vedere gli inviti di {name} ma non rispondere al suo posto. Chiedi l’accesso in modifica.",
     "also_invited": "Sei invitato anche tu e questo server non distingue la tua risposta da quella di {name}. Deve rispondere {name}.",
-    "answered_by": "Risposto da {who}"
+    "answered_by": "Risposto da {who}",
+    "organizer_owner": "{name} (inviato da te)",
+    "organizer_me": "Tu"
+  },
+  "calendar_forward": {
+    "menu": "Inoltra…",
+    "heading": "Invito inoltrato",
+    "when": "Quando: {value}",
+    "where": "Dove: {value}",
+    "organizer": "Organizzatore: {value}",
+    "failed": "Impossibile inoltrare l'invito.",
+    "add_replier": "Aggiungi {name} alla riunione",
+    "not_invited": "{name} non è invitato a questa riunione. Qualcuno gli ha inoltrato l'invito.",
+    "added": "Aggiunto alla riunione"
+  },
+  "calendar_invitations": {
+    "title": "Inviti",
+    "from": "Da {name}"
+  },
+  "event_from_mail": {
+    "menu": "Crea evento…",
+    "link_line": "Email: {link}"
+  },
+  "save_as_template": {
+    "read_failed": "Impossibile leggere il messaggio. Riprova.",
+    "images_dropped": "{count, plural, one {Un'immagine non è stata caricata ed è stata omessa.} other {# immagini non sono state caricate e sono state omesse.}}",
+    "too_large_to_sync": "Questo modello supera gli 8 KB che il server conserva per modello, quindi resterà solo in questo browser."
   },
   "free_busy_share": {
     "button": "Condividi la mia disponibilità con {group}",
@@ -6229,7 +6585,25 @@
     "unknown_note": "Bulwark vede gli orari occupati solo nei calendari condivisi con te. Per queste persone non può distinguere libero da non condiviso.",
     "directory_off": "Bulwark non può cercare persone su questo server. L’amministratore può attivare le query della rubrica in Stalwart.",
     "not_looked_up": "Impossibile cercare questo indirizzo",
-    "found": "Orari liberi trovati: {count}"
+    "found": "Orari liberi trovati: {count}",
+    "optional_ignored": "Gli orari occupati dei partecipanti facoltativi non contano."
+  },
+  "scheduling_assistant": {
+    "open": "Disponibilità…",
+    "title": "Disponibilità",
+    "description": "Fai clic sulla griglia o trascina l’evento per spostarlo. Trascina la fine per cambiare la durata.",
+    "previous_day": "Giorno precedente",
+    "next_day": "Giorno successivo",
+    "you": "Tu",
+    "everyone": "Tutti i partecipanti",
+    "optional": "Facoltativo",
+    "event": "Evento: {time}",
+    "keyboard_hint": "Le frecce spostano l’evento di 15 minuti. Con Maiusc ne cambiano la durata.",
+    "use_time": "Usa questo orario",
+    "loading": "Caricamento degli orari occupati…",
+    "outside_hours": "Fuori orario di lavoro",
+    "everyone_free": "Tutti liberi",
+    "not_checked": "Sconosciuto"
   },
   "share_notifications": {
     "someone": "Qualcuno",
@@ -6353,7 +6727,14 @@
       "calendar": "Calendario",
       "addressBook": "Rubrica",
       "file": "File"
-    }
+    },
+    "shared_items": "Cosa condividi",
+    "stop_sharing": "Smetti di condividere {item} con {name}",
+    "stop_sharing_title": "Smettere di condividere {item} con {name}?",
+    "stop_sharing_message": "{name} perde l'accesso a {item}. Tutto il resto che condividi rimane.",
+    "stop_sharing_confirm": "Smetti di condividere",
+    "stopped_sharing": "{name} non ha più accesso a {item}",
+    "stop_sharing_failed": "Impossibile smettere di condividere {item}"
   },
   "quote_header": {
     "reply_line": "Il {date}, {from} ha scritto:",
@@ -6641,6 +7022,10 @@
     "malformed_title": "Questo link non è del tutto corretto",
     "malformed_body": "Richiede {label}, ma il parametro {param} manca o non è valido. Non è stato aperto nulla.",
     "open_app": "Apri {name}"
+  },
+  "link_gate": {
+    "checking": "Verifica del link…",
+    "not_opened": "Questo link non è stato aperto. Puoi chiudere questa scheda."
   },
   "plugins": {
     "oauth_callback": {
@@ -6981,6 +7366,10 @@
         "title": "Inoltrare la tua posta",
         "body": "Inoltrare messaggi dal tuo account con i loro allegati, senza aprire l'editor. Ti viene chiesto prima del primo inoltro a ciascun indirizzo."
       },
+      "ui_notices": {
+        "title": "Mostrare avvisi",
+        "body": "Mostrare un piccolo pannello proprio in basso sullo schermo, dove compaiono i messaggi dell'app, ad esempio per una chiamata in arrivo. Non blocca la pagina, puoi continuare a scrivere e chiuderlo. Ognuno indica il nome del plugin."
+      },
       "ui_notifications": {
         "title": "Mostrare notifiche",
         "body": "Mostrare notifiche sul tuo dispositivo, o nell'app se non le hai consentite. Ognuna indica il nome del plugin. Il plugin vede anche gli avvisi che l'app ti mostra."
@@ -7036,6 +7425,20 @@
       "intro_password": "{name} vuole usare il tuo account {label}. {appName} conserva la password sul proprio server e la invia solo a {host}. Il plugin non la vede mai.",
       "intro_password_any": "{name} vuole usare il tuo account {label}. {appName} conserva la password sul proprio server e la invia solo al server che inserisci qui. Il plugin non la vede mai.",
       "intro_signin": "{name} vuole accedere al tuo account {label}. Inserisci qui il server, poi accedi sulla sua pagina. {appName} conserva sul proprio server l'accesso ottenuto; il plugin non lo vede mai.",
+      "intro_app_password": "{name} vuole usare il tuo account {account}. {appName} crea a questo scopo la password per le app «{description}» sul tuo server di posta e la conserva sul proprio server; il plugin non la vede mai. Puoi eliminarla in qualsiasi momento in Impostazioni → Sicurezza.",
+      "rights_heading": "La password per le app può solo:",
+      "right_mail_read": "leggere la tua posta",
+      "right_mail_change": "leggere e modificare la tua posta",
+      "right_filters": "impostare filtri di posta, che possono inoltrare la tua posta",
+      "right_send": "inviare posta a tuo nome",
+      "right_calendars_read": "leggere i tuoi calendari",
+      "right_calendars_change": "leggere e modificare i tuoi calendari",
+      "right_contacts_read": "leggere i tuoi contatti",
+      "right_contacts_change": "leggere e modificare i tuoi contatti",
+      "right_files_read": "leggere i tuoi file",
+      "right_files_change": "leggere e modificare i tuoi file",
+      "right_directory": "cercare persone e la loro disponibilità",
+      "right_other": "inoltre: {names}",
       "server": "Indirizzo del server",
       "server_hint": "cloud.example.com",
       "username": "Nome utente",
@@ -7118,6 +7521,12 @@
     "message_list": "Elenco messaggi",
     "reading_pane": "Riquadro di lettura",
     "name_unread": "{name}, {count} non letti",
+    "name_count": "{name}, {count}",
+    "app_signed_out": "Disconnesso da {name}",
+    "app_offline": "Nessuna connessione a {name}",
+    "app_unknown": "Conteggio di {name} sconosciuto",
+    "app_silent": "Nessuna risposta da {name}",
+    "app_sign_in": "Accedi in una nuova scheda",
     "expand_folder": "Espandi {name}",
     "collapse_folder": "Comprimi {name}",
     "resize_sidebar": "Ridimensiona la barra laterale",
@@ -7181,6 +7590,7 @@
     "close": "Chiudi",
     "unread": "Non letta",
     "unread_count": "{count} non lette",
+    "dismiss": "Ignora",
     "level_error": "Errore",
     "level_warning": "Avviso"
   },
@@ -7312,6 +7722,10 @@
     "action_mark_read": "Segna come letto",
     "action_reply": "Rispondi",
     "reply_placeholder": "Scrivi una risposta"
+  },
+  "team_push": {
+    "mentioned_you": "{name} ti ha menzionato in «{subject}»",
+    "mentioned_hidden": "Sei stato menzionato in una casella di posta del team"
   },
   "structured_mail_calendar": {
     "add_to_calendar": "Aggiungi al calendario",
@@ -7699,14 +8113,20 @@
       "added": "Indirizzo aggiunto.",
       "saved": "Indirizzo salvato.",
       "deleted": "Indirizzo eliminato.",
-      "delete_title": "Eliminare questo indirizzo?"
+      "delete_title": "Eliminare questo indirizzo?",
+      "offer_new_mail": "Proponi per le nuove email. Disattivato: solo per rispondere alle email inviate a questo indirizzo.",
+      "offer_new_mail_named": "Proponi {address} per le nuove email"
     },
     "signatures": {
       "title": "Firme",
-      "description": "Aggiunta alla fine dei messaggi che scrivi. Ogni indirizzo ha la sua.",
+      "description": "Aggiunta alla fine dei messaggi che scrivi. Ogni indirizzo ha la sua o usa la firma di un altro indirizzo.",
       "saved": "Firma salvata.",
       "error": "Non è stato possibile salvare la firma. Riprova.",
-      "no_addresses": "Non c'è ancora un indirizzo da cui inviare."
+      "no_addresses": "Non c'è ancora un indirizzo da cui inviare.",
+      "use_label": "Firma",
+      "own": "La sua firma",
+      "same_as": "Uguale a {address}",
+      "shared_note": "Usa la firma di {address}. Modificala lì."
     },
     "search": {
       "addresses": "identità alias mittente indirizzo del mittente indirizzo da identity sender",

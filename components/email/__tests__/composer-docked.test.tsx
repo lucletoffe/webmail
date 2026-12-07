@@ -2,6 +2,8 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { EmailComposer } from '../email-composer';
+import { useSettingsStore } from '@/stores/settings-store';
+import { useThemeStore } from '@/stores/theme-store';
 
 // mail-p2-2: a reply docked under its message starts compact: no Subject
 // line, no From line when there's only one address to send from, and the
@@ -116,6 +118,16 @@ vi.mock('@/stores/settings-store', () => {
   return { useSettingsStore: hook };
 });
 
+// The theme the light-page test switches; the real store tells plugins (mocked here).
+vi.mock('@/stores/theme-store', () => {
+  const state = { resolvedTheme: 'light' as 'light' | 'dark' };
+  const hook = (sel?: (s: typeof state) => unknown) =>
+    typeof sel === 'function' ? sel(state) : state;
+  hook.getState = () => state;
+  hook.setState = (p: Partial<typeof state>) => Object.assign(state, p);
+  return { useThemeStore: hook };
+});
+
 vi.mock('@/stores/contact-store', () => {
   const state = {
     contacts: [],
@@ -148,6 +160,7 @@ vi.mock('@/lib/plugin-hooks', () => ({
   identityHooks: {
     onSignatureRender: { size: 0, transform: async (value: unknown) => value },
     onIdentitySelect: { size: 0, emit: async () => {} },
+    onSelectReplyIdentity: { size: 0 },
   },
   templateHooks: {
     onTemplateRender: { size: 0, transform: async (value: unknown) => value },
@@ -307,11 +320,51 @@ describe('a reply docked under its message', () => {
     expect(page!.contains(screen.getByTestId('rich-text-editor'))).toBe(true);
   });
 
+  // #1521: "Always show emails in light mode" makes the writing area a light
+  // page in a dark theme (app/globals.css), and only then.
+  it.each([
+    [true, 'dark', true],
+    [false, 'dark', false],
+    [true, 'light', false],
+  ] as const)('light mode setting %s in a %s theme: light writing area %s', (always, theme, light) => {
+    const before = useThemeStore.getState().resolvedTheme;
+    useSettingsStore.setState({ emailAlwaysLightMode: always } as never);
+    useThemeStore.setState({ resolvedTheme: theme });
+    try {
+      const { container } = render(<EmailComposer initialData={DATA} docked />);
+      expect(container.querySelector('[data-composer-writing]')!.hasAttribute('data-light-paper')).toBe(light);
+    } finally {
+      useSettingsStore.setState({ emailAlwaysLightMode: false } as never);
+      useThemeStore.setState({ resolvedTheme: before });
+    }
+  });
+
   // At 900 px the To row is narrow: the typing space beside a chip may get
   // small before it wraps under it, which made the row two lines high.
   it('lets the To input get narrow beside its chips', () => {
     render(<EmailComposer initialData={DATA} docked />);
     expect(screen.getByRole('combobox', { name: 'to:' }).className).toMatch(/(^|\s)min-w-12(\s|$)/);
+  });
+
+  // #1758: on a wide screen the To field stops at a readable width, so
+  // Contacts, Cc and Bcc come right after it instead of at the far edge.
+  const capped = (el: Element | null) => !!el && el.className.split(/\s+/).includes('max-w-[40rem]');
+  const toField = () => screen.getByRole('combobox', { name: 'to:' }).closest('[data-recipient-field]')!.parentElement;
+
+  it('keeps Cc and Bcc next to the To field in the full composer', () => {
+    render(<EmailComposer initialData={DATA} />);
+    expect(capped(toField())).toBe(true);
+    const row = screen.getByTestId('composer-to');
+    const cc = within(row).getByRole('button', { name: 'Cc' });
+    expect(toField()!.compareDocumentPosition(cc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A click in the space after the buttons still goes to the address input.
+    fireEvent.click(row);
+    expect(screen.getByRole('combobox', { name: 'to:' })).toHaveFocus();
+  });
+
+  it('leaves the docked To row as it was', () => {
+    render(<EmailComposer initialData={DATA} docked />);
+    expect(capped(toField())).toBe(false);
   });
 
   it('keeps every line when not docked', () => {

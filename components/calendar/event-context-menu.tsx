@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import {
   ContextMenu,
+  ContextMenuHeader,
   ContextMenuItem,
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
@@ -19,6 +20,7 @@ import {
   HelpCircle,
   X,
   CalendarPlus,
+  Forward,
 } from "@/components/icons";
 import type { CalendarEvent, CalendarParticipant } from "@/lib/jmap/types";
 import { buildCalendarPath } from "@/lib/deep-links";
@@ -53,12 +55,25 @@ interface EventContextMenuProps {
   onRespond?: (status: CalendarParticipant["participationStatus"]) => void;
   /** The answer given so far; its item is left out. */
   responseStatus?: CalendarParticipant["participationStatus"] | null;
+  /**
+   * Answer for the owner of a shared calendar (#1760), above the user's
+   * own answer, each under a heading.
+   */
+  ownerAnswer?: {
+    name: string;
+    status: CalendarParticipant["participationStatus"] | null;
+    onRespond: (status: CalendarParticipant["participationStatus"]) => void;
+  };
   /** Only the answers: the menu of the "?" / "Reply" marker. */
   answersOnly?: boolean;
   /** "Copy to <address>", one per other signed-in account (pim-p2-16). */
   copyTo?: Array<{ address: string; onCopy: () => void }>;
+  /** "Copy to calendar…" for an event the user can't change, such as a subscription's (#1513). */
+  onCopyToCalendar?: () => void;
   /** Opened over a dialog or popover: drawn at z-[70] rather than z-50. */
   overDialog?: boolean;
+  /** Forward the meeting's invitation in the composer (#1797). Only for a meeting. */
+  onForward?: () => void;
 }
 
 export function EventContextMenu({
@@ -77,14 +92,19 @@ export function EventContextMenu({
   editable = true,
   onRespond,
   responseStatus,
+  ownerAnswer,
   answersOnly = false,
   copyTo = [],
+  onCopyToCalendar,
   overDialog = false,
+  onForward,
 }: EventContextMenuProps) {
   const tP2 = useTranslations("ux_p2_pim_cal");
   const t = useTranslations("calendar");
   const tDeepLink = useTranslations("deep_link");
   const tP3 = useTranslations("ux_p3_pim_cal");
+  const tDelegate = useTranslations("calendar_delegate");
+  const tForward = useTranslations("calendar_forward");
   const copyLink = useCopyLink();
 
   const handle = (fn: () => void) => () => {
@@ -94,19 +114,36 @@ export function EventContextMenu({
 
   const hasMeetingLink = !!findMeetingLink(event);
 
-  const answers = onRespond ? (
+  const answerItems = (
+    status: CalendarParticipant["participationStatus"] | null | undefined,
+    respond: (status: CalendarParticipant["participationStatus"]) => void,
+    testId: string,
+  ) => (
     <>
-      {responseStatus !== "accepted" && (
-        <ContextMenuItem icon={Check} label={t("participants.accept")} onClick={handle(() => onRespond("accepted"))} testId="grid-answer-accepted" />
+      {status !== "accepted" && (
+        <ContextMenuItem icon={Check} label={t("participants.accept")} onClick={handle(() => respond("accepted"))} testId={`${testId}-accepted`} />
       )}
-      {responseStatus !== "tentative" && (
-        <ContextMenuItem icon={HelpCircle} label={t("participants.maybe")} onClick={handle(() => onRespond("tentative"))} testId="grid-answer-tentative" />
+      {status !== "tentative" && (
+        <ContextMenuItem icon={HelpCircle} label={t("participants.maybe")} onClick={handle(() => respond("tentative"))} testId={`${testId}-tentative`} />
       )}
-      {responseStatus !== "declined" && (
-        <ContextMenuItem icon={X} label={t("participants.decline")} onClick={handle(() => onRespond("declined"))} testId="grid-answer-declined" />
+      {status !== "declined" && (
+        <ContextMenuItem icon={X} label={t("participants.decline")} onClick={handle(() => respond("declined"))} testId={`${testId}-declined`} />
       )}
     </>
-  ) : null;
+  );
+  const ownAnswers = onRespond ? answerItems(responseStatus, onRespond, "grid-answer") : null;
+  const answers = ownerAnswer ? (
+    <>
+      <ContextMenuHeader>{tDelegate("answer_for", { name: ownerAnswer.name })}</ContextMenuHeader>
+      {answerItems(ownerAnswer.status, ownerAnswer.onRespond, "grid-answer-owner")}
+      {ownAnswers && (
+        <>
+          <ContextMenuHeader>{t("participants.rsvp_label")}</ContextMenuHeader>
+          {ownAnswers}
+        </>
+      )}
+    </>
+  ) : ownAnswers;
 
   if (answersOnly && answers) {
     return (
@@ -126,6 +163,9 @@ export function EventContextMenu({
       )}
       {editable && <ContextMenuItem icon={Pencil} label={t("events.edit")} onClick={handle(onEdit)} />}
       <ContextMenuItem icon={CopyPlus} label={t("events.duplicate")} onClick={handle(onDuplicate)} />
+      {onForward && (
+        <ContextMenuItem icon={Forward} label={tForward("menu")} onClick={handle(onForward)} testId="event-forward" />
+      )}
       {copyTo.map((target) => (
         <ContextMenuItem
           key={target.address}
@@ -135,6 +175,14 @@ export function EventContextMenu({
           testId="event-copy-to-account"
         />
       ))}
+      {onCopyToCalendar && (
+        <ContextMenuItem
+          icon={CalendarPlus}
+          label={tP2("copy_to_calendar")}
+          onClick={handle(onCopyToCalendar)}
+          testId="event-copy-to-calendar"
+        />
+      )}
       <ContextMenuSeparator />
       <ContextMenuItem
         icon={Download}

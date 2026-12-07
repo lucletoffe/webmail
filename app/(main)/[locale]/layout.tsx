@@ -15,11 +15,14 @@ import { ProtocolLaunchHandlerProvider } from "@/components/protocol/protocol-la
 import { ProInterfaceRedirect } from "@/components/pro/pro-interface-redirect";
 import { ImpersonationReconciler } from "@/components/impersonation/impersonation-reconciler";
 import { PluginDialogHost } from "@/components/plugins/plugin-dialog-host";
+import { PluginNoticeHost } from "@/components/plugins/plugin-notice-host";
 import { PluginFileViewerHost } from "@/components/plugins/plugin-file-viewer-host";
 import { ExternalRecipientConfirmHost } from "@/components/email/external-recipient-confirm";
 import { PhishingReportHost } from "@/components/email/phishing-report-host";
+import { SaveAsTemplateHost } from "@/components/templates/save-as-template-host";
 import { PluginPageNavigator } from "@/components/plugins/plugin-page-navigator";
 import { PaneCycleHost } from "@/components/layout/pane-cycle";
+import { SidebarAppFramesHost } from "@/components/layout/sidebar-app-frames-host";
 import { FocusRescueHost } from "@/components/layout/focus-rescue";
 import { CommandPaletteHost } from "@/components/command-palette/command-palette";
 import { AccessibilityQuickPanelHost } from "@/components/accessibility/accessibility-quick-panel";
@@ -33,6 +36,7 @@ import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
 import { AppUpdatePrompt } from "@/components/app-update-prompt";
 import { DeviceWipeHost } from "@/components/offline/device-wipe-host";
 import { DevicePolicyHost } from "@/components/device/device-policy-host";
+import { ShareSheetHost } from "@/components/share-sheet-host";
 import { PushNotificationPrompt } from "@/components/push-notification-prompt";
 import { SessionTimeoutGuard } from "@/components/session/session-timeout-guard";
 import { AccountTemplateSync } from "@/components/templates/account-template-sync";
@@ -42,6 +46,7 @@ import { WindowSyncHost } from "@/components/popout/window-sync-host";
 import {
   DeferredDesktopHost,
   DeferredAccountArchiveRestorePrompt,
+  DeferredSettingsSyncOffer,
   DeferredDesktopOsHost,
   DeferredEditedFilesHost,
   DeferredFileDropHost,
@@ -122,11 +127,19 @@ export default async function LocaleLayout({
                   <SessionTimeoutGuard />
                   <AccountTemplateSync />
                   {children}
+                  {/* After the page, so the open app's frame lies over its pane. */}
+                  <MainWindowOnly>
+                    <SidebarAppFramesHost />
+                  </MainWindowOnly>
                   <DeferredFileDropHost />
                   <PluginDialogHost />
+                  <PluginNoticeHost />
+                  {/* After PluginDialogHost: a file a plugin opens from its dialog has the
+                      dialog's z-index and is painted over it by coming later. */}
                   {!IS_LITE && <PluginFileViewerHost />}
                   <ExternalRecipientConfirmHost />
                   <PhishingReportHost />
+                  <SaveAsTemplateHost />
                   <MainWindowOnly>
                     <CommandPaletteHost />
                   </MainWindowOnly>
@@ -149,10 +162,12 @@ export default async function LocaleLayout({
                   {!IS_LITE && <DeferredOfflineHost />}
                   {!IS_LITE && <DeferredNotificationActionsHost />}
                   <DevicePolicyHost />
+                  <ShareSheetHost />
                   <MainWindowOnly>
                     <PushNotificationPrompt />
                     {/* Lite is a static bundle: no server keeps an archive there. */}
                     {!IS_LITE && <DeferredAccountArchiveRestorePrompt />}
+                    <DeferredSettingsSyncOffer />
                   </MainWindowOnly>
                 </ProtocolLaunchHandlerProvider>
               </TourProvider>

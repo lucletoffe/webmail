@@ -6,6 +6,7 @@
     "username_placeholder": "user@example.com",
     "password_label": "비밀번호",
     "password_placeholder": "비밀번호를 입력해 주세요",
+    "forgot_password": "비밀번호를 잊으셨나요?",
     "jmap_server_label": "서버",
     "jmap_server_auto_picked": "이메일 도메인에서 서버를 선택했습니다.",
     "sign_in": "로그인",
@@ -23,7 +24,9 @@
       "totp_invalid": "인증 코드가 올바르지 않아요. 인증 앱을 확인하고 다시 시도해 주세요.",
       "oauth_discovery_failed": "SSO가 활성화되어 있지만 ID 공급자에 연결할 수 없어요. OAuth 설정을 확인해 주세요.",
       "oauth_issuer_mismatch": "이 공급자를 통한 로그인이 올바르게 설정되지 않았어요. 관리자가 공급자의 발급자(issuer) 주소를 설정해야 해요.",
-      "token_exchange_failed": "비밀번호와 코드는 확인되었지만 메일 서버가 이 앱의 세션 시작을 거부했습니다. 관리자에게 OAuth 클라이언트 설정을 확인해 달라고 요청하세요."
+      "token_exchange_failed": "비밀번호와 코드는 확인되었지만 메일 서버가 이 앱의 세션 시작을 거부했습니다. 관리자에게 OAuth 클라이언트 설정을 확인해 달라고 요청하세요.",
+      "login_refused": "메일 서버가 코드를 확인하기 전에 이 로그인을 거부했습니다. 관리자에게 OAuth 클라이언트 설정을 확인해 달라고 요청하세요.",
+      "primary_sign_in_required": "먼저 기본 계정에 로그인하세요. 이 서버는 추가 계정으로만 추가할 수 있어요."
     },
     "show_password": "비밀번호 표시",
     "hide_password": "비밀번호 숨기기",
@@ -75,6 +78,19 @@
       "description": "This sign-in page was opened by an app on this device. Your sign-in for {username} will be handed to the app that registered the Bulwark link. Continue only if you started this from the Bulwark mobile app.",
       "confirm": "Hand over to the app",
       "cancel": "Stay in the webmail"
+    },
+    "web_app": {
+      "entry_title": "브라우저에 표시된 코드를 입력하세요",
+      "code_label": "코드",
+      "continue": "계속",
+      "cancel": "취소",
+      "start_again": "다시 시작",
+      "wrong_code": "코드가 틀렸습니다. {count, plural, other {#번}} 남았습니다.",
+      "not_ready": "먼저 브라우저에서 로그인을 완료하세요.",
+      "failed": "로그인하지 못했습니다. 다시 시도하세요.",
+      "expired": "이 로그인은 만료되었습니다.",
+      "display_title": "이 코드를 {app}에 입력하세요",
+      "display_warning": "이 기기의 {app}에만 입력하세요. 이 코드를 누구에게도 알려 주지 마세요."
     },
     "oauth_completing": "로그인을 완료하는 중...",
     "oauth_error": {
@@ -138,6 +154,7 @@
     "filter_values_hint": "여러 값은 쉼표로 구분해요."
   },
   "sidebar": {
+    "sign_in_again": "다시 로그인",
     "close": "닫기",
     "compose": "메일 쓰기",
     "compose_hint": "메일 쓰기 (c)",
@@ -158,6 +175,7 @@
     "settings": "설정",
     "admin": "관리자",
     "files": "파일",
+    "tasks": "할 일",
     "loading_mailboxes": "편지함을 불러오는 중...",
     "push_connected": "실시간 업데이트 켜짐",
     "push_disconnected": "실시간 업데이트 꺼짐",
@@ -211,6 +229,7 @@
     "show_fewer_tags": "간략히 보기",
     "folders": "폴더",
     "your_folders": "내 폴더",
+    "favorites": "즐겨찾기",
     "create_folder": "폴더 만들기",
     "show_more": "더보기",
     "show_fewer": "간략히",
@@ -239,7 +258,9 @@
     "mv_add_another_account": "다른 계정 추가",
     "mv_manage_account": "계정 관리",
     "mv_storage_used": "{total} 중 {percent}% 사용",
-    "accessibility": "접근성"
+    "accessibility": "접근성",
+    "folder_hidden": "폴더를 숨겼습니다. 설정 › 폴더 및 태그에서 다시 표시할 수 있습니다.",
+    "folder_hide_failed": "폴더를 숨기지 못했습니다."
   },
   "account_unread": {
     "others": "다른 계정의 읽지 않은 메일: {count}",
@@ -350,7 +371,9 @@
     "sections": {
       "unread": "읽지 않음",
       "everything_else": "기타 모든 메일",
-      "unread_empty": "받은편지함의 메일을 모두 읽었습니다."
+      "unread_empty": "받은편지함의 메일을 모두 읽었습니다.",
+      "unread_newer": "더 최근의 읽지 않은 메일",
+      "unread_older": "더 오래된 읽지 않은 메일"
     },
     "columns": {
       "from": "보낸 사람",
@@ -378,6 +401,8 @@
     "replied": "답장함",
     "forwarded": "전달함",
     "has_attachment": "첨부 파일 있음",
+    "high_importance": "중요도 높음",
+    "low_importance": "중요도 낮음",
     "conversations_range": "{total, number}개 중 {from}–{to, number}",
     "conversations_count": "전체 {total}개 중 {count}개의 대화",
     "conversations_count_plus": "{count}개 이상의 대화",
@@ -789,7 +814,8 @@
       "event_status_tentative": "미정",
       "event_status_cancelled": "취소됨",
       "collapse": "세부정보 숨기기",
-      "expand": "세부정보 표시"
+      "expand": "세부정보 표시",
+      "optional_role": "선택 참석자예요"
     },
     "send": "보내기",
     "more": "더보기",
@@ -965,6 +991,50 @@
     "restore_to": "{folder}(으)로 되돌리기",
     "delete_forever": "영구 삭제"
   },
+  "team_mailboxes": {
+    "note": "메모",
+    "add_note": "메모 추가",
+    "field_label": "메모",
+    "placeholder": "팀 메모, @로 언급",
+    "chars_left": "{count, plural, other {# 자 남음}}",
+    "too_long": "{count, plural, other {# 자 초과}}",
+    "sending": "보내는 중…",
+    "save_failed": "메모를 저장하지 못했습니다.",
+    "retry": "다시 시도",
+    "full": "이 메일함이 가득 찼습니다. 관리자에게 문의하세요.",
+    "read_only": "이 메일함에는 메모를 저장할 수 없습니다. 관리자에게 문의하세요.",
+    "read_only_member": "여기서 메모를 읽을 수는 있지만 쓸 수는 없습니다.",
+    "offline": "오프라인 상태입니다. 다시 온라인이 되면 메모를 쓸 수 있습니다.",
+    "team_only": "팀만 볼 수 있습니다",
+    "list_label": "메모",
+    "delete": "메모 삭제",
+    "note_from": "{name}의 메모, {time}",
+    "new_note_from": "{name}의 새 메모",
+    "deleted": "메모를 삭제했습니다",
+    "undo": "실행 취소",
+    "delete_failed": "메모를 삭제하지 못했습니다.",
+    "load_failed": "메모를 불러오지 못했습니다.",
+    "timeline_assigned": "{name} 님이 {assignee} 님에게 배정했습니다",
+    "timeline_took": "{name} 님이 맡았습니다",
+    "timeline_unassigned": "{name} 님이 배정을 해제했습니다",
+    "timeline_unassigned_person": "{name} 님이 {assignee} 님의 배정을 해제했습니다",
+    "timeline_left": "{name} 님이 담당에서 빠졌습니다",
+    "timeline_done": "{name} 님이 완료로 표시했습니다",
+    "timeline_reopened": "{name} 님이 다시 열었습니다",
+    "someone": "팀원",
+    "summary_count": "{count, plural, other {메모 #개}}",
+    "summary_latest": "{name}: {text}",
+    "row_count_new": "{count, plural, other {메모 #개, 새 메모 있음}}",
+    "filter_label": "필터",
+    "filter_open": "미완료",
+    "filter_mine": "내 담당",
+    "filter_mentions": "나를 언급",
+    "filter_notes": "메모 있음",
+    "mention_list": "이 팀의 사람들",
+    "mentioned_you": "{name} 님이 “{subject}”에서 회원님을 언급했습니다",
+    "mentioned_you_hidden": "팀 메일함에서 언급되었습니다",
+    "show": "보기"
+  },
   "mail_p3_actions": {
     "move_to_inbox": "받은편지함으로 이동",
     "delete_forever_title": "이 메시지를 영구 삭제할까요?",
@@ -1027,6 +1097,7 @@
     "reply_all_to": "전체 답장",
     "forward_message": "전달",
     "from": "보내는 사람",
+    "from_account": "계정: {name}",
     "to": "받는 사람",
     "cc": "참조",
     "bcc": "숨은 참조",
@@ -1103,6 +1174,12 @@
     "option_priority_high": "높음",
     "option_priority_normal": "보통",
     "option_priority_low": "낮음",
+    "file_in": "폴더에 보관",
+    "file_in_chosen": "{folder}에 보관",
+    "file_in_hint": "보낸 후 이 메시지와 답장한 원본 메시지가 이 폴더로 이동합니다",
+    "file_in_none": "보관 안 함",
+    "file_in_failed": "보냈지만 {folder}에 보관하지 못했습니다.",
+    "file_in_reply_elsewhere": "원본을 {folder}(으)로 옮겼습니다. 답장은 다른 계정에서 보냈기 때문에 보낸편지함에 남습니다.",
     "validation": {
       "recipient_required": "보내려면 받는 사람을 추가해 주세요",
       "body_required": "메시지를 작성하거나 파일을 첨부해 주세요",
@@ -1124,6 +1201,7 @@
     "recipients_refused": "보내지 못했습니다: 서버가 {recipients}을(를) 거부했습니다.",
     "recipients_partly_refused": "서버가 {recipients}을(를) 거부했습니다. 다른 받는 사람에게는 메시지가 전달됩니다.",
     "send_offline": "오프라인 상태인 것 같습니다. 메시지는 그대로 있으니 다시 연결되면 보내세요.",
+    "archive_after_reply_queued": "다시 온라인이 되면 메일이 전송됩니다. 원본은 받은편지함에 남아 있습니다.",
     "formatting": "서식",
     "send_recipients_rejected": "보내지 못했습니다. 서버가 모든 수신자를 거부했습니다.",
     "send_plugin_failed": "보내지 않았습니다. 전송을 처리하는 플러그인이 실패했거나 너무 오래 걸렸습니다. 다시 보내기 전에 보낸 편지함을 확인하세요.",
@@ -1225,9 +1303,11 @@
       "link_text": "텍스트",
       "link_invalid": "주소에 공백을 넣을 수 없어요",
       "table": "표",
+      "format_painter": "서식 복사",
       "clear_formatting": "서식 지우기",
       "undo": "실행 취소",
       "redo": "다시 실행",
+      "cell_background": "셀 배경색",
       "add_row_above": "위에 행 추가",
       "add_row_below": "아래에 행 추가",
       "add_column_before": "앞에 열 추가",
@@ -1293,6 +1373,10 @@
       "plain_text": "[이미지: {alt}]"
     }
   },
+  "upload_rate_limit": {
+    "retry_in": "업로드가 너무 많습니다. {minutes, plural, other {#분}} 후에 다시 시도하세요.",
+    "retry_later": "업로드가 너무 많습니다. 나중에 다시 시도하세요."
+  },
   "attachment_rename": {
     "rename": "이름 바꾸기",
     "rename_named": "{name} 이름 바꾸기",
@@ -1312,6 +1396,7 @@
     "from_sub_address": "하위 주소 사용…",
     "from_edit_sender": "보낸 사람 편집…",
     "shortcut_insert_link": "링크 삽입",
+    "shortcut_paste_plain": "일반 텍스트로 붙여넣기",
     "shortcut_save_draft": "임시 저장",
     "shortcut_show_cc": "참조 표시",
     "shortcut_show_bcc": "숨은 참조 표시"
@@ -1333,6 +1418,7 @@
     "success": "성공",
     "cancel": "취소",
     "save": "저장",
+    "ready_to_save": "저장할 준비가 되었습니다",
     "delete": "삭제",
     "edit": "수정",
     "close": "닫기",
@@ -1696,6 +1782,7 @@
         "extra_compact": "매우 좁게",
         "compact": "좁게",
         "regular": "보통",
+        "regular_no_avatars": "보통 (아바타 없음)",
         "comfortable": "넓게"
       },
       "interface_layout": {
@@ -1726,6 +1813,13 @@
         "label": "사이드바 상단의 계정 전환기",
         "description": "폴더 위에 계정 전환기를, 메일 목록 위에 둥근 메일 쓰기 버튼을 보여줘요. 끄면 메일 쓰기가 대신 폴더 위에 표시돼요."
       },
+      "compose_placement": {
+        "label": "메일 쓰기 버튼",
+        "description": "컴퓨터에서 메일 쓰기 버튼의 위치입니다. 휴대폰에서는 항상 메시지 목록 위에 있습니다.",
+        "floating": "메시지 목록 위",
+        "sidebar": "폴더 사이드바 상단",
+        "rail": "내비게이션 바 상단"
+      },
       "show_rail_account_list": {
         "label": "내비게이션 바에 계정 아바타 표시",
         "description": "내비게이션 바 아래에 계정 프로필을 표시해서 빠르게 전환할 수 있어요."
@@ -1739,7 +1833,9 @@
         },
         "include_group": {
           "label": "그룹 받은편지함 포함",
-          "description": "공유/그룹 받은편지함도 통합 보기에 포함합니다."
+          "description": "공유/그룹 받은편지함도 통합 보기에 포함합니다.",
+          "accounts_label": "통합 메일함에 포함할 공유 메일함",
+          "accounts_description": "매일 읽지 않는 메일함은 선택을 해제하세요. 사이드바에는 그대로 남습니다."
         }
       },
       "all_mail": {
@@ -1815,6 +1911,8 @@
       "title": "이메일 태그",
       "description": "태그를 만들어 메일을 정리하세요. 태그는 메일과 함께 서버에 저장돼요.",
       "add_keyword": "태그 추가",
+      "sort_az": "이름순 정렬",
+      "sorted": "태그를 이름순으로 정렬했습니다",
       "empty": "아직 태그가 없습니다.",
       "label_field": "표시 이름",
       "label_placeholder": "예: 업무, 개인, 긴급",
@@ -2016,9 +2114,19 @@
     "email_behavior": {
       "inbox_type": {
         "label": "받은편지함 유형",
-        "description": "'읽지 않은 메일 먼저'는 읽지 않은 최신 메일 25개를 받은편지함 나머지 위의 섹션에 표시합니다",
+        "description": "'읽지 않은 메일 먼저'는 읽지 않은 최신 메일을 받은편지함 나머지 위의 섹션에 표시합니다",
         "default": "기본",
         "unread_first": "읽지 않은 메일 먼저"
+      },
+      "unread_section_size": {
+        "label": "표시할 읽지 않은 메일 수",
+        "description": "'읽지 않은 메일 먼저' 섹션에 표시할 최신 읽지 않은 메일 수",
+        "5": "5개",
+        "10": "10개",
+        "15": "15개",
+        "20": "20개",
+        "25": "25개",
+        "50": "50개"
       },
       "clear_search_on_folder_change": {
         "label": "폴더 전환 시 검색 지우기",
@@ -2033,6 +2141,10 @@
       "request_read_receipt": {
         "label": "기본적으로 읽음 확인 요청",
         "description": "새 메시지를 작성할 때 읽음 확인 요청을 미리 켭니다."
+      },
+      "request_dsn": {
+        "label": "기본적으로 배달 알림 요청",
+        "description": "메일 서버가 지원하는 경우 작성하는 모든 메시지에 배달 알림을 켭니다."
       },
       "read_receipt_response": {
         "label": "읽음 확인 요청에 응답",
@@ -2117,6 +2229,10 @@
         "label": "목록에 첨부파일 표시",
         "description": "각 메시지 아래에 첨부파일을 표시해 목록에서 바로 열 수 있게 합니다. 클립 아이콘은 어느 경우든 표시됩니다."
       },
+      "show_tag_chips": {
+        "label": "목록에 태그 표시",
+        "description": "메시지 목록에서 보낸 사람 또는 제목 옆에 태그 배지를 표시합니다"
+      },
       "plain_text_mode": {
         "label": "일반 텍스트만 사용",
         "description": "서식 있는 텍스트 편집기를 끄고, 답장이나 전달을 포함한 모든 메일을 일반 텍스트로만 보내요"
@@ -2128,6 +2244,12 @@
       "quick_reply": {
         "label": "빠른 답장",
         "description": "메시지 아래에 빠른 답장 상자를 표시합니다."
+      },
+      "reply_quote": {
+        "label": "답장의 인용 텍스트",
+        "description": "접기: 인용된 메시지를 ••• 뒤에 숨깁니다. 펼치기: 답장을 열 때 전체를 표시합니다.",
+        "collapsed": "접기",
+        "expanded": "펼치기"
       },
       "auto_select_reply_identity": {
         "label": "답장 시 보내는 사람 자동 선택",
@@ -2180,7 +2302,7 @@
       },
       "always_light_mode": {
         "label": "메일 내용은 항상 라이트 모드로 보기",
-        "description": "다크 모드를 사용할 때도 메일 본문은 라이트 모드로 표시해서 화면이 깨지는 걸 방지해요"
+        "description": "다크 모드를 사용할 때도 메일과 작성 중인 글을 밝은 배경에 표시해요"
       },
       "external_content": {
         "label": "외부 콘텐츠",
@@ -2257,6 +2379,10 @@
         "label": "자리표시자 경고",
         "description": "[TIME]이나 [귀하의 이름] 같은 자리표시자, 비어 있는 템플릿 필드, TODO나 TBD 같은 미완성 텍스트가 남아 있는 메시지를 보내기 전에 확인을 요청합니다."
       },
+      "archive_after_reply": {
+        "label": "답장 후 보관",
+        "description": "받은편지함의 메일에 답장하거나 전달하면 메일을 보낸 뒤 원본을 보관합니다."
+      },
       "recipient_mentions": {
         "label": "@로 받는 사람 언급",
         "description": "본문에 @를 입력하면 받는 사람이 제안되고 선택한 사람의 이름이 삽입됩니다. Enter 또는 Tab으로 강조된 이름을 선택합니다."
@@ -2267,6 +2393,10 @@
         "to": "받는 사람에 추가",
         "cc": "참조에 추가",
         "off": "수신자만 표시"
+      },
+      "shared_sent_recipients": {
+        "label": "공유 메일함의 받는 사람 제안",
+        "description": "공유 메일함 주소로 보낼 때 그 메일함이 메일을 보낸 사람도 제안합니다. 로그인할 때 각 공유 메일함의 보낸편지함에서 최근 메시지를 읽습니다."
       },
       "hide_inline_image_attachments": {
         "label": "첨부 파일 목록에서 인라인 이미지 숨기기",
@@ -2282,6 +2412,16 @@
         "off": "끔",
         "seconds": "{seconds}초",
         "unsupported": "현재 계정은 지연 보내기 지원을 알리지 않습니다. 설정은 다른 계정을 위해 계속 저장됩니다."
+      },
+      "mark_read_on_reply": {
+        "label": "답장하거나 전달하면 읽음으로 표시",
+        "description": "답장하거나 전달한 메시지는 열 때 읽음으로 표시하지 않도록 설정한 경우에도 읽음으로 표시됩니다."
+      },
+      "message_double_click": {
+        "label": "메시지 두 번 클릭",
+        "description": "목록에서 메시지를 두 번 클릭했을 때의 동작이에요.",
+        "reading_pane": "읽기 창에서 열기",
+        "new_window": "새 창에서 열기"
       },
       "return_to_list_after_action": {
         "label": "삭제, 보관, 이동 또는 읽지 않음으로 표시 후 목록으로 돌아가기",
@@ -2440,6 +2580,9 @@
         "count": "{count, plural, other {주소 #개}}",
         "empty": "아직 마스킹된 주소가 없어요.",
         "website": "웹사이트(선택 사항)",
+        "domain": "도메인",
+        "domain_default": "기본 도메인",
+        "domain_not_allowed": "서버가 이 계정에 대해 이 도메인의 마스킹된 주소를 허용하지 않아요. 다른 도메인을 선택하세요.",
         "description": "설명(선택 사항)",
         "no_website": "지정되지 않음",
         "enabled": "사용 중",
@@ -2562,6 +2705,7 @@
         "enable_tooltip": "이 키로 암호화 사용",
         "configure_title": "이 키로 암호화 사용",
         "enable_button": "사용",
+        "in_use": "사용 중",
         "disable_tooltip": "암호화 사용 안 함",
         "disable_title": "저장 데이터 암호화를 끌까요?",
         "disable_message": "이제부터 새 메일은 암호화 없이 저장돼요.",
@@ -2775,7 +2919,16 @@
       "error_delete": "폴더를 삭제하지 못했어요",
       "error_delete_has_children": "안에 하위 폴더가 있어서 삭제할 수 없어요. 먼저 이동하거나 삭제해 주세요.",
       "error_delete_has_email": "안에 메일이 있어서 삭제할 수 없어요. 메일을 이동하거나 삭제해 주세요.",
-      "error_role": "폴더 역할을 업데이트하지 못했어요"
+      "error_role": "폴더 역할을 업데이트하지 못했어요",
+      "hide_unsubscribed": {
+        "label": "구독하지 않은 폴더 숨기기",
+        "description": "여기나 Thunderbird 같은 다른 앱에서 구독을 해제한 폴더는 사이드바에서 사라집니다. 메일은 서버에 그대로 남습니다."
+      },
+      "show_folder": "사이드바에 표시",
+      "hide_folder": "사이드바에서 숨기기",
+      "show_folder_named": "{name}을(를) 사이드바에 표시",
+      "hide_folder_named": "{name}을(를) 사이드바에서 숨기기",
+      "error_subscription": "폴더를 표시하거나 숨기지 못했습니다."
     },
     "advanced": {
       "debug_mode": {
@@ -2804,7 +2957,9 @@
       },
       "settings_sync": {
         "label": "설정 동기화",
-        "description": "여러 브라우저나 기기에서 내 설정을 동기화해요"
+        "description": "여러 브라우저나 기기에서 내 설정을 동기화해요",
+        "replaced": "{count, plural, other {이 브라우저의 설정 #개}}가 이제 계정을 따릅니다.",
+        "keep_mine": "이 브라우저의 설정 사용"
       },
       "sender_favicons": {
         "label": "보낸 사람 파비콘",
@@ -2989,16 +3144,12 @@
       "loading": "필터를 불러오는 중...",
       "not_supported": "사용 중인 메일 서버는 이메일 필터를 지원하지 않아요.",
       "rule_name": "규칙 이름",
-      "rule_name_placeholder": "예: 뉴스레터 분류",
       "match_all": "모든 조건 만족",
       "match_any": "조건 중 하나라도 만족",
       "conditions": "조건",
       "add_condition": "조건 추가",
       "actions": "동작",
-      "add_action": "동작 추가",
       "remove_condition": "조건 제거",
-      "remove_action": "동작 제거",
-      "stop_processing": "이후 규칙 적용 안 함",
       "include_spam": "스팸으로 표시된 메시지도 이동",
       "attachment_type_placeholder": "예: pdf, doc, jpg",
       "value_placeholder_multi": "값 (쉼표로 여러 개 구분)",
@@ -3008,6 +3159,7 @@
         "from": "보낸 사람",
         "to": "받는 사람",
         "cc": "참조",
+        "delivered_to": "배달된 주소",
         "subject": "제목",
         "header": "사용자 지정 헤더",
         "size": "크기",
@@ -3057,7 +3209,6 @@
       "condition_value": "조건 값",
       "header_placeholder": "예: X-Mailing-List",
       "size_bytes": "크기 (바이트)",
-      "size_placeholder": "예: 1000000",
       "system_managed": "시스템 관리 규칙",
       "opaque_warning": "시각적 에디터 외부에서 수정된 스크립트예요. 원본 Sieve 편집만 가능해요.",
       "open_sieve_editor": "원본 Sieve 에디터 열기",
@@ -3080,7 +3231,6 @@
       "reset_warning": "현재 스크립트가 지워지고 처음부터 다시 시작하게 돼요.",
       "reset_title": "시각적 편집기로 재설정할까요?",
       "confirm_reset": "초기화",
-      "validation_empty_name": "규칙 이름을 입력해 주세요",
       "validation_empty_conditions": "값을 포함한 조건이 하나 이상 필요해요",
       "validation_empty_actions": "동작이 하나 이상 필요해요",
       "validation_action_folder": "이 작업에 사용할 폴더를 선택하세요",
@@ -3114,6 +3264,8 @@
       },
       "origin_external": "외부",
       "managed_by_tooltip": "{source}에서 관리됩니다. 해당 앱에서 편집하거나 원시 Sieve 편집기를 사용하세요.",
+      "server_rules": "서버 규칙",
+      "server_rules_description": "메일 서비스 제공자가 추가한 규칙입니다. 필터보다 먼저 실행되며 여기서는 변경할 수 없습니다.",
       "quick_rule_names": {
         "move_sender": "{sender}에서 {folder}(으)로 이동",
         "move_domain": "@{domain}에서 {folder}(으)로 이동",
@@ -3131,8 +3283,6 @@
       "suggest_cc": "참조 {address}",
       "suggest_list": "List-Id",
       "suggest_domain": "@{domain}",
-      "apply_existing": "이 폴더에 이미 있는 메일에도 적용",
-      "apply_existing_unsupported": "보낸 사람, 받는 사람, 제목 또는 헤더를 확인하고 이동, 복사, 읽음 표시, 별표 또는 태그를 하는 규칙만 기존 메일에 적용할 수 있어요.",
       "period_title": "기간 설정",
       "period_start": "시작일",
       "period_end": "종료일",
@@ -3141,13 +3291,46 @@
       "period_hint": "이 기간에 도착하는 메시지에 적용돼요. 한쪽을 비워 두면 그쪽은 제한이 없어요.",
       "validation_period_empty": "기간의 시작일 또는 종료일을 입력해 주세요",
       "validation_period_invalid": "기간에 시간을 포함한 올바른 날짜를 입력하거나 칸을 비워 두세요",
-      "apply_existing_period": "기간이 설정된 규칙은 그 기간에 도착한 메시지에만 적용되므로 기존 메시지에는 적용할 수 없어요.",
-      "apply_existing_in": "{folder}에 이미 있는 메일에도 적용",
-      "apply_existing_count": "{count, plural, other {{folder}에 이미 있는 메일 #개에도 적용}}",
-      "apply_existing_none": "{folder}에 이 규칙에 맞는 메일이 아직 없습니다.",
       "period_status_scheduled": "예정",
       "period_status_active": "활성",
-      "period_status_expired": "만료"
+      "period_status_expired": "만료",
+      "editor": {
+        "if": "다음 조건 중",
+        "match_all": "모두",
+        "match_any": "하나라도",
+        "of_conditions": "충족하면",
+        "match_type": "충족해야 하는 조건",
+        "condition_number": "조건 {number}",
+        "comparison": "비교",
+        "size_unit": "단위",
+        "has_attachment": "첨부 파일 있음",
+        "attachment_type": "첨부 파일 형식",
+        "size_units": {
+          "bytes": "바이트",
+          "kb": "KB",
+          "mb": "MB"
+        },
+        "continue_rules": "다른 규칙도 계속 적용",
+        "skip_rule": "이 규칙 건너뛰기",
+        "matching": "{count, plural, =0 {일치하는 메일 없음} other {메일 #개 일치}}",
+        "matching_partial": "{count, plural, =0 {일치하는 최근 메일 없음} other {메일 #개 이상 일치}}",
+        "checking": "일치하는 메일을 찾는 중…",
+        "tags": "태그",
+        "attachment_type_invalid": "pdf 같은 파일 확장자를 입력하세요",
+        "action_conflict": "삭제와 거부는 이동, 복사, 유지와 함께 쓰거나 서로 함께 쓸 수 없습니다",
+        "apply_to": "적용 대상",
+        "apply_new": "새 메일만",
+        "apply_folder": "새 메일과 {folder}",
+        "apply_folder_count": "새 메일과 {folder} ({count})",
+        "apply_all": "새 메일과 모든 메일",
+        "apply_all_count": "새 메일과 모든 메일 ({count})",
+        "applying": "‘{name}’ 적용 중…",
+        "trash_title": "기존 메일을 휴지통으로 옮길까요?",
+        "trash_confirm": "{count, plural, other {기존 메일 #개가 휴지통으로 이동합니다.}}",
+        "trash_confirm_partial": "{count, plural, =0 {규칙에 맞는 기존 메일이 모두 휴지통으로 이동합니다.} other {기존 메일 #개 이상이 휴지통으로 이동합니다.}}",
+        "trash_button": "저장하고 휴지통으로 이동",
+        "delivered_to_new_only": "이 규칙은 새 메일에만 적용됩니다. 배달된 메일에는 배달된 주소가 남지 않습니다."
+      }
     },
     "templates": {
       "title": "이메일 템플릿",
@@ -3383,8 +3566,9 @@
       },
       "reading_width": {
         "label": "읽기 너비",
-        "description": "메시지의 한 줄을 약 80자로 제한해서 시선을 멀리 옮기지 않아도 돼요.",
+        "description": "넓은 화면에서 메시지가 옆으로 너무 퍼지지 않게 해서 시선을 멀리 옮기지 않아도 돼요.",
         "full": "전체 너비",
+        "centered": "가운데 정렬",
         "comfortable": "약 80자"
       },
       "reading_mask": {
@@ -3598,6 +3782,7 @@
       "text_size": "글꼴 크기 큰 글자 확대 줌",
       "vacation": "자동 응답 부재중 휴가 외근 autoreply",
       "two_factor": "2FA 2단계 2요소 MFA OTP 인증 앱 일회용 코드",
+      "dsn": "DSN 배달 상태 알림 배달 보고서 배달 확인",
       "encryption": "S/MIME smime PGP OpenPGP 암호화 인증서",
       "password": "비밀번호 암호 비밀번호 변경 새 비밀번호",
       "offline": "오프라인 offline 연결 없음 인터넷 없음 다운로드 저장 공간 동기화",
@@ -3952,15 +4137,19 @@
     "move_to_dialog": "이동…",
     "go_to_folder": "{folder}(으)로 이동",
     "copy_to_account": "계정으로 복사",
+    "copy_to": "복사",
     "remove_from_folder": "이 폴더에서 제거",
     "archive": "보관",
     "delete": "삭제",
+    "delete_conversation": "대화 삭제",
+    "delete_conversation_forever": "대화 영구 삭제",
     "mark_as_spam": "스팸 신고",
     "not_spam": "정상 메일",
     "tag": "태그",
     "items_selected": "{count}개의 메일 선택됨",
     "forward_as_attachments": "첨부 파일로 전달",
     "edit_draft": "임시보관 메일 수정",
+    "edit_as_new": "새 메일로 수정",
     "cancel_scheduled_send": "보내기 취소",
     "reschedule_send": "다시 예약",
     "cancel_and_edit": "취소하고 편집",
@@ -3975,6 +4164,9 @@
       "block": "{count, plural, =1 {보낸 사람 차단} other {보낸 사람 #명 차단}}",
       "no_junk": "이 계정에는 스팸 폴더가 없어요",
       "create": "규칙 만들기…",
+      "add_sender_to_rule": "규칙에 추가: {sender}",
+      "sender_already_present": "이미 이 규칙에 있음",
+      "no_rule_fits": "추가할 수 있는 규칙이 없습니다",
       "manage": "규칙 관리",
       "senders_count": "{count, plural, other {보낸 사람 #명}}",
       "cross_account": "한 계정의 메일만 선택하세요",
@@ -3983,9 +4175,41 @@
       "load_failed": "규칙을 불러올 수 없습니다",
       "none": "아직 규칙이 없습니다",
       "new_mail_only": "새 메시지에만 적용",
+      "cannot_run": "이동, 복사, 읽음 표시, 별표, 태그 또는 삭제를 하는 규칙만 기존 메일에 적용할 수 있어요. 본문, 배달된 주소 또는 정규식을 확인하는 규칙은 적용할 수 없어요.",
       "running": "{folder}에서 \"{name}\" 실행 중…"
     },
     "find_emails_from": "{name}님이 보낸 이메일 찾기"
+  },
+  "team_assign": {
+    "dialog_title": "담당자 지정",
+    "search_label": "이름 또는 주소",
+    "you": "나",
+    "people": "사람",
+    "no_one_found": "아무도 찾지 못했습니다.",
+    "cancel": "취소",
+    "chip_me": "나",
+    "chip_assigned": "지정됨",
+    "chip_more": "{name} +{count}",
+    "assigned_to": "{name}에게 지정됨",
+    "assigned_to_you": "나에게 지정됨",
+    "assigned_unknown": "팀원에게 지정됨",
+    "done": "완료",
+    "marked_done": "완료로 표시됨",
+    "no_longer_assigned": "지정이 해제됨",
+    "reopened": "다시 열림",
+    "change_failed": "메시지를 변경하지 못했어요. 다시 시도하세요.",
+    "assign_to_me": "나에게 지정",
+    "assign_to": "담당자 지정…",
+    "unassign": "지정 해제",
+    "mark_done": "완료로 표시",
+    "reopen": "다시 열기",
+    "unassign_me": "내 지정 해제",
+    "save": "저장",
+    "assignees_changed": "지정이 변경됨",
+    "unassigned_person": "{name}의 지정이 해제됨",
+    "add_assignee": "지정",
+    "remove_assignee": "{name} 지정 해제",
+    "assignees_label": "지정 대상"
   },
   "menuMove": {
     "filter_placeholder": "폴더 찾기",
@@ -4010,6 +4234,8 @@
     "hide_shared_account": "사이드바에서 숨기기",
     "move_shared_account_up": "위로 이동",
     "move_shared_account_down": "아래로 이동",
+    "add_to_favorites": "즐겨찾기에 추가",
+    "remove_from_favorites": "즐겨찾기에서 제거",
     "mute_notifications": "알림 끄기",
     "unmute_notifications": "알림 켜기",
     "mute_account_notifications": "이 계정의 알림 끄기",
@@ -4019,6 +4245,8 @@
     "mark_all_confirm_message": "개인 계정의 모든 읽지 않은 메시지를 읽음으로 표시하시겠습니까?",
     "empty_all_confirm_title": "모든 계정의 휴지통 비우기",
     "empty_all_confirm_message": "모든 계정 휴지통의 {count, plural, other {메시지 #개}}를 모두 영구 삭제할까요? 되돌릴 수 없어요.",
+    "empty_all_confirm_shared": "공유 계정 {accounts}도 포함됩니다.",
+    "empty_all_confirm_kept": "{accounts}의 휴지통은 삭제 권한이 없어 그대로 남습니다.",
     "toast_emptied_all": "모든 계정에서 휴지통을 비웠습니다",
     "toast_error_empty_all_partial": "휴지통을 비웠지만 일부 계정에서 실패했습니다",
     "toast_error_empty_all": "휴지통을 비우지 못했습니다",
@@ -4047,7 +4275,8 @@
     "delete_with_contents_confirm": "폴더와 메시지 삭제",
     "placeholder_folder_name": "폴더 이름",
     "create": "만들기",
-    "rename_confirm": "이름 바꾸기"
+    "rename_confirm": "이름 바꾸기",
+    "hide_folder": "사이드바에서 숨기기"
   },
   "mail_p2_folders": {
     "all_folders": "모든 폴더",
@@ -4055,6 +4284,12 @@
     "empty_spam": "스팸 비우기",
     "empty_trash_confirm": "휴지통의 {count, plural, other {메시지 #개}}를 모두 영구 삭제할까요? 되돌릴 수 없어요.",
     "empty_spam_confirm": "스팸의 {count, plural, other {메시지 #개}}를 모두 영구 삭제할까요? 되돌릴 수 없어요.",
+    "empty_folder": "폴더 비우기…",
+    "empty_folder_title": "{folder}을(를) 비울까요?",
+    "empty_folder_confirm_trash": "{folder}의 {count, plural, other {메시지 #개}}를 모두 휴지통으로 옮길까요?",
+    "empty_folder_confirm_delete": "{folder}의 {count, plural, other {메시지 #개}}를 모두 영구 삭제할까요? 되돌릴 수 없어요.",
+    "empty_folder_move": "휴지통으로 이동",
+    "empty_folder_delete": "영구 삭제",
     "title_all_accounts": "{name} ({count}, 모든 계정에 {total})",
     "title_all_accounts_only": "{name} (모든 계정에 {total})"
   },
@@ -4144,7 +4379,7 @@
     "return_to_list_follows_layout": "변경하기 전까지는 레이아웃을 따릅니다. 목록과 메시지가 나란히 있으면 꺼지고, 그 밖에는 켜집니다."
   },
   "mail_p3_conv": {
-    "sidebar_account_switcher_description": "폴더 위에 계정 전환기를, 그 아래에 메일 쓰기를 보여줘요. 끄면 계정 전환기 자리에 메일 쓰기가 표시돼요."
+    "sidebar_account_switcher_description": "폴더 위에 계정 전환기를 표시합니다. 끄면 내비게이션 바의 아바타로 계정을 전환합니다."
   },
   "mail_p2_conv": {
     "show_message": "메시지 보기",
@@ -4289,6 +4524,10 @@
     "warning_attachment": "\"{keyword}\"라고 적혀 있지만 첨부된 파일이 없어요",
     "warning_placeholders": "받는 사람에게 보이는 자리 표시 텍스트:",
     "warning_proofreading": "남은 맞춤법 또는 문법 문제: {count}",
+    "warning_account": "{sending} 계정에서 답장하지만 메일은 {received} 계정으로 받았어요",
+    "account_warning_title": "다른 계정에서 답장할까요?",
+    "account_warning_message": "이 메일은 {received} 계정으로 받았어요. 답장은 {sending} 계정에서 보내져요.",
+    "account_warning_back": "보내는 사람 변경",
     "empty_text_title": "본문 없이 보낼까요?",
     "empty_text_message": "이 메일에는 본문도 첨부 파일도 없어요. 그래도 보낼까요?",
     "scheduled_for": "{when}에 보내기 예약됨",
@@ -4375,7 +4614,11 @@
         "resource": "리소스",
         "location": "위치",
         "other": "기타"
-      }
+      },
+      "filter_label": "표시",
+      "filter_all": "전체",
+      "filter_people": "사람",
+      "filter_groups": "그룹"
     },
     "title": "연락처",
     "disabled_title": "관리자가 연락처를 사용 중지했습니다",
@@ -4463,6 +4706,7 @@
       "languages": "언어",
       "categories": "카테고리",
       "related_contacts": "관련 연락처",
+      "groups": "그룹",
       "crypto_keys": "암호화 키",
       "cert_issuer": "발급자",
       "cert_expires": "만료일",
@@ -4513,6 +4757,8 @@
       "role_label": "Role",
       "language_label": "Language",
       "related_default_label": "Related",
+      "related_unknown": "알 수 없는 연락처",
+      "related_remove": "관련 연락처에서 제거",
       "more_actions": "작업 더보기",
       "age_years": "{count}세",
       "years_since": "{count}년 전"
@@ -4558,6 +4804,9 @@
       "phone_pager": "호출기",
       "phone_video": "화상",
       "phone_text": "문자",
+      "phone_custom": "사용자 지정…",
+      "phone_custom_label": "사용자 지정 유형",
+      "phone_custom_placeholder": "예: 자동차",
       "organization": "소속(회사)",
       "organization_placeholder": "회사 이름",
       "department": "부서",
@@ -4890,9 +5139,31 @@
       "end_time": "종료 시간",
       "all_day_event": "하루 종일 일정",
       "calendar_select": "캘린더",
+      "show_as": "표시 방법",
+      "show_as_busy": "바쁨",
+      "show_as_free": "한가함",
+      "shown_free": "한가함으로 표시",
+      "visibility": "공개 범위",
+      "visibility_public": "공개",
+      "visibility_private": "비공개",
+      "visibility_secret": "숨김",
+      "visibility_hint_public": "캘린더를 공유한 사람에게 세부 정보가 보입니다.",
+      "visibility_hint_private": "캘린더를 공유한 사람에게 시간만 보입니다.",
+      "visibility_hint_secret": "캘린더를 공유한 사람에게 일정이 보이지 않으며, 시간도 비어 있는 것으로 표시됩니다.",
+      "visibility_series": "모든 반복 일정에 적용됩니다.",
+      "status": "상태",
+      "status_confirmed": "확정",
+      "status_tentative": "미정",
+      "status_cancelled": "취소됨",
+      "color_calendar": "캘린더 색상 사용",
+      "overlap": "{title}과(와) 겹칩니다 ({details})",
+      "overlap_plain": "{title}과(와) 겹칩니다",
+      "overlap_more": "외 {count}개",
       "save": "저장",
       "cancel": "취소",
-      "color": "색상"
+      "color": "색상",
+      "expand": "크게 보기",
+      "restore_size": "원래 크기로"
     },
     "participants": {
       "availability": {
@@ -4931,7 +5202,9 @@
       "you_attendee": "나는 참석자예요",
       "no_participants": "참석자가 없어요",
       "limit_warning": "참석자가 주최자를 포함해 {max, plural, other {#명}}을 넘어요. 서버가 이 일정의 저장을 거부할 수 있어요. 관리자가 한도를 늘릴 수 있어요.",
-      "count": "참석자 {count}명"
+      "count": "참석자 {count}명",
+      "optional": "선택",
+      "optional_role": "선택"
     },
     "recurrence": {
       "title": "반복 일정",
@@ -5009,6 +5282,16 @@
       "subscription_title": "캘린더 구독을 취소할까요?",
       "confirm": "삭제"
     },
+    "attachments": {
+      "title": "첨부파일",
+      "add": "파일 추가",
+      "remove": "{name} 제거",
+      "download": "{name} 다운로드",
+      "unnamed": "첨부 파일",
+      "download_failed": "첨부 파일을 다운로드할 수 없습니다.",
+      "upload_failed": "파일을 업로드할 수 없습니다. 일정이 저장되지 않았습니다.",
+      "too_large": "\"{name}\"이(가) 서버 허용 크기보다 커요(파일당 {max})"
+    },
     "alerts": {
       "title": "알림",
       "none": "알림 없음",
@@ -5046,6 +5329,10 @@
       "working_days": "근무일",
       "title": "캘린더 설정",
       "default_view": "캘린더 시작 보기",
+      "default_event_length": "일정 기본 길이",
+      "default_event_length_desc": "캘린더에서 시간을 클릭하거나 일정을 만들 때 새 일정의 길이입니다.",
+      "event_length_minutes": "{minutes}분",
+      "event_length_hours": "{hours, number}시간",
       "week_starts_on": "한 주의 시작",
       "time_format": "시간 형식",
       "default_calendar": "기본 캘린더",
@@ -5075,6 +5362,8 @@
       "enable_tasks_desc": "캘린더에 할 일을 관리할 수 있는 메뉴를 추가해요",
       "show_tasks_on_calendar": "캘린더에 할 일 표시",
       "show_tasks_on_calendar_desc": "월간, 주간 및 일간 캘린더에 할 일을 보여줘요",
+      "show_tasks_app": "할 일을 별도 앱으로",
+      "show_tasks_app_desc": "할 일이 캘린더 보기 대신 앱 막대에 자체 아이콘을 갖습니다",
       "hover_preview": "마우스 호버 미리보기",
       "hover_preview_desc": "캘린더 일정 위에 마우스를 올리면 세부 정보 팝업을 띄워요",
       "hover_preview_instant": "즉시",
@@ -5193,6 +5482,15 @@
       "title": "캘린더 관리",
       "description": "캘린더를 만들고 이름을 바꾸거나 색상을 꾸며보세요. 사이드바에서 캘린더를 우클릭하면 색상을 빠르게 바꿀 수 있어요.",
       "description_touch": "캘린더를 만들고 이름을 바꾸거나 색상을 꾸며보세요.",
+      "hide_unsubscribed": {
+        "label": "구독하지 않은 공유 캘린더 숨기기",
+        "description": "다른 사람이 공유한 캘린더는 아래 목록에서 구독하면 캘린더에 표시돼요."
+      },
+      "subscribe": "구독",
+      "unsubscribe": "구독 해지",
+      "subscribe_named": "{name} 구독",
+      "unsubscribe_named": "{name} 구독 해지",
+      "error_subscription": "구독을 변경하지 못했어요",
       "name": "이름",
       "name_placeholder": "캘린더 이름",
       "color": "색상",
@@ -5317,6 +5615,8 @@
       "cancel": "취소",
       "save": "저장",
       "quick_add_placeholder": "할 일 추가...",
+      "add_subtask": "하위 작업 추가…",
+      "subtask_of": "{title}의 하위 작업",
       "due_today": "오늘 마감",
       "due_tomorrow": "내일 마감",
       "overdue": "기한 지남"
@@ -5385,7 +5685,13 @@
       "results": "{count, plural, other {일정 #개를 찾았습니다}}"
     },
     "mini_has_events": "일정 있음",
-    "mini_week_number": "{week}주차"
+    "mini_week_number": "{week}주차",
+    "move_confirm_organizer_title": "\"{title}\" 일정을 {when}(으)로 옮길까요?",
+    "move_confirm_organizer_message": "참석자에게 변경 알림이 가고, 새 시간을 수락해 달라는 요청이 전송돼요.",
+    "move_confirm_organizer_confirm": "옮기고 알리기",
+    "move_confirm_attendee_title": "\"{title}\" 일정을 내 캘린더에서만 옮길까요?",
+    "move_confirm_attendee_message": "주최자가 아니에요. 주최자와 다른 참석자에게는 원래 시간 그대로이고, 주최자가 다음에 변경하면 내 변경 내용은 덮어써져요.",
+    "move_confirm_attendee_confirm": "내 일정만 옮기기"
   },
   "ux_pim_calendar": {
     "task_lists": "할 일 목록",
@@ -5412,7 +5718,12 @@
     "task_list_not_in_calendar": "{name} (할 일 목록, 캘린더에 표시되지 않음)",
     "copy_to_account": "{address}(으)로 복사",
     "copied_to_account": "{address}(으)로 복사됨",
-    "delete_original": "원본 삭제"
+    "delete_original": "원본 삭제",
+    "copy_to_calendar": "캘린더에 복사…",
+    "copy_to_calendar_title": "캘린더에 복사",
+    "copy_to_calendar_hint": "복사본은 내 일정이 됩니다. 원본을 바꿔도 복사본은 바뀌지 않습니다.",
+    "copy_button": "복사",
+    "copied_to_calendar": "{calendar}에 복사했습니다"
   },
   "calendar_offline": {
     "split_needs_server": "이 변경에는 서버 연결이 필요합니다. 지금은 이 일정만 변경하거나 다시 온라인이 되면 다시 시도하세요."
@@ -5446,6 +5757,19 @@
     "week_all_days": "한 주 전체 보기",
     "week_days_short": "{count, plural, other {#일}}",
     "print": "인쇄…"
+  },
+  "saved_searches": {
+    "title": "저장된 검색",
+    "save": "검색 저장",
+    "update": "저장된 검색 업데이트",
+    "name": "검색 이름",
+    "rename": "저장된 검색 이름 바꾸기",
+    "rename_item": "이름 바꾸기…",
+    "delete": "저장된 검색 삭제",
+    "confirm_delete": "저장된 검색 ‘{name}’을 삭제하시겠습니까?",
+    "actions": "{name} 작업",
+    "plugin_filter": "이 검색을 저장하려면 플러그인 필터를 해제하세요.",
+    "account_scope": "검색을 저장하려면 활성 메일 계정에서 폴더를 여세요."
   },
   "advanced_search": {
     "title": "상세 검색",
@@ -5492,6 +5816,7 @@
     "search": "검색",
     "not_starred": "별표 없음",
     "no_attachment": "첨부파일 없음",
+    "no_tags": "태그 없음",
     "any_time": "모든 기간",
     "past_week": "지난 1주",
     "past_month": "지난 1개월",
@@ -5614,6 +5939,11 @@
     "zipping": "{name} 준비 중",
     "download_canceled": "다운로드를 취소했습니다",
     "zip_error": "{name}을(를) 다운로드하지 못했습니다",
+    "download_to_folder": "폴더에 다운로드…",
+    "downloading_to_folder": "{folder}에 다운로드하는 중",
+    "downloaded_to_folder": "{count, plural, other {파일 #개를 {folder}에 저장했어요.}}",
+    "downloaded_to_folder_partial": "파일 {total}개 중 {saved}개를 {folder}에 저장했어요.",
+    "download_to_folder_failed": "파일을 {folder}에 저장하지 못했어요.",
     "not_available": "이 서버에서는 파일 저장소를 사용할 수 없어요",
     "cancel": "취소",
     "create": "만들기",
@@ -6118,7 +6448,33 @@
     "answer_for": "{name} 대신 응답",
     "no_write": "{name}의 초대는 볼 수 있지만 대신 응답할 수는 없습니다. 편집 권한을 요청하세요.",
     "also_invited": "나도 초대되어 있어 이 서버는 내 응답과 {name}의 응답을 구분하지 못합니다. 이 초대는 {name}이(가) 직접 응답해야 합니다.",
-    "answered_by": "{who}이(가) 응답함"
+    "answered_by": "{who}이(가) 응답함",
+    "organizer_owner": "{name}(내가 대신 보냄)",
+    "organizer_me": "나"
+  },
+  "calendar_forward": {
+    "menu": "전달…",
+    "heading": "전달된 초대",
+    "when": "일시: {value}",
+    "where": "장소: {value}",
+    "organizer": "주최자: {value}",
+    "failed": "초대를 전달하지 못했습니다.",
+    "add_replier": "{name} 님을 회의에 추가",
+    "not_invited": "{name} 님은 이 회의에 초대되지 않았습니다. 누군가 초대를 전달했습니다.",
+    "added": "회의에 추가됨"
+  },
+  "calendar_invitations": {
+    "title": "초대",
+    "from": "보낸 사람: {name}"
+  },
+  "event_from_mail": {
+    "menu": "일정 만들기…",
+    "link_line": "이메일: {link}"
+  },
+  "save_as_template": {
+    "read_failed": "메시지를 읽지 못했어요. 다시 시도하세요.",
+    "images_dropped": "{count, plural, other {이미지 #개를 불러오지 못해 제외했어요.}}",
+    "too_large_to_sync": "이 템플릿은 서버가 템플릿마다 저장하는 8 KB보다 커서 이 브라우저에만 남아요."
   },
   "free_busy_share": {
     "button": "내 일정 가능 여부를 {group}과(와) 공유",
@@ -6229,7 +6585,25 @@
     "unknown_note": "Bulwark는 나와 공유된 캘린더의 바쁜 시간만 볼 수 있습니다. 이 사람들은 비어 있는지 공유하지 않은 것인지 구분할 수 없습니다.",
     "directory_off": "Bulwark가 이 서버에서 사람을 찾을 수 없습니다. 관리자가 Stalwart에서 디렉터리 조회를 켤 수 있습니다.",
     "not_looked_up": "이 주소를 찾을 수 없음",
-    "found": "찾은 빈 시간: {count}"
+    "found": "찾은 빈 시간: {count}",
+    "optional_ignored": "선택 참석자의 바쁜 시간은 고려하지 않아요."
+  },
+  "scheduling_assistant": {
+    "open": "참석 가능 여부…",
+    "title": "참석 가능 여부",
+    "description": "그리드를 클릭하거나 일정을 끌어서 옮기세요. 끝부분을 끌면 길이가 바뀝니다.",
+    "previous_day": "이전 날",
+    "next_day": "다음 날",
+    "you": "나",
+    "everyone": "모든 참석자",
+    "optional": "선택",
+    "event": "일정: {time}",
+    "keyboard_hint": "화살표 키로 일정을 15분씩 옮깁니다. Shift와 함께 누르면 길이가 바뀝니다.",
+    "use_time": "이 시간 사용",
+    "loading": "바쁜 시간을 불러오는 중…",
+    "outside_hours": "근무 시간 외",
+    "everyone_free": "모두 가능",
+    "not_checked": "알 수 없음"
   },
   "share_notifications": {
     "someone": "누군가",
@@ -6353,7 +6727,14 @@
       "calendar": "캘린더",
       "addressBook": "주소록",
       "file": "파일"
-    }
+    },
+    "shared_items": "공유 중인 항목",
+    "stop_sharing": "{name}과(와) {item} 공유 중지",
+    "stop_sharing_title": "{name}과(와) {item} 공유를 중지할까요?",
+    "stop_sharing_message": "{name}은(는) {item}에 더 이상 접근할 수 없습니다. 함께 공유하는 다른 항목은 그대로입니다.",
+    "stop_sharing_confirm": "공유 중지",
+    "stopped_sharing": "{name}은(는) 이제 {item}에 접근할 수 없습니다",
+    "stop_sharing_failed": "{item} 공유를 중지하지 못했습니다"
   },
   "quote_header": {
     "reply_line": "{date}에 {from}님이 작성:",
@@ -6641,6 +7022,10 @@
     "malformed_title": "이 링크가 올바르지 않습니다",
     "malformed_body": "{label}을 요청하지만 {param} 값이 없거나 잘못되었습니다. 아무것도 열지 않았습니다.",
     "open_app": "{name} 열기"
+  },
+  "link_gate": {
+    "checking": "링크를 확인하는 중…",
+    "not_opened": "이 링크는 열리지 않았습니다. 이 탭을 닫아도 됩니다."
   },
   "plugins": {
     "oauth_callback": {
@@ -6981,6 +7366,10 @@
         "title": "메일 전달",
         "body": "작성 창을 열지 않고 계정의 메시지를 첨부 파일과 함께 전달해요. 주소마다 처음 전달하기 전에 물어봐요."
       },
+      "ui_notices": {
+        "title": "알림 패널 표시",
+        "body": "앱의 메시지가 나타나는 화면 아래쪽에 플러그인 자체의 작은 패널을 표시합니다(예: 전화가 올 때). 페이지를 막지 않으며 계속 입력하고 닫을 수 있습니다. 각 알림에는 플러그인 이름이 표시됩니다."
+      },
       "ui_notifications": {
         "title": "알림 표시",
         "body": "기기에 알림을 표시하고, 알림을 허용하지 않았다면 앱 안에 표시해요. 모든 알림에 플러그인 이름이 나와요. 앱이 보여 주는 알림도 플러그인이 볼 수 있어요."
@@ -7036,6 +7425,20 @@
       "intro_password": "{name}이(가) {label} 계정을 사용하려고 해요. {appName}은(는) 비밀번호를 자체 서버에 보관하고 {host}에만 보내요. 플러그인은 비밀번호를 볼 수 없어요.",
       "intro_password_any": "{name}이(가) {label} 계정을 사용하려고 해요. {appName}은(는) 비밀번호를 자체 서버에 보관하고 여기에 입력한 서버에만 보내요. 플러그인은 비밀번호를 볼 수 없어요.",
       "intro_signin": "{name}이(가) {label} 계정에 로그인하려고 해요. 여기에 서버를 입력한 다음 해당 서버의 페이지에서 로그인하세요. {appName}은(는) 받은 접근 권한을 자체 서버에 보관하며, 플러그인은 이를 볼 수 없어요.",
+      "intro_app_password": "{name}이(가) {account} 계정을 사용하려고 해요. {appName}은(는) 이를 위해 메일 서버에 앱 비밀번호 \"{description}\"을(를) 만들고 자체 서버에 보관해요. 플러그인은 비밀번호를 볼 수 없어요. 설정 → 보안에서 언제든지 삭제할 수 있어요.",
+      "rights_heading": "앱 비밀번호로는 다음 작업만 할 수 있습니다:",
+      "right_mail_read": "메일 읽기",
+      "right_mail_change": "메일 읽기 및 변경",
+      "right_filters": "메일 필터 설정(필터는 내 메일을 전달할 수 있음)",
+      "right_send": "내 이름으로 메일 보내기",
+      "right_calendars_read": "캘린더 읽기",
+      "right_calendars_change": "캘린더 읽기 및 변경",
+      "right_contacts_read": "연락처 읽기",
+      "right_contacts_change": "연락처 읽기 및 변경",
+      "right_files_read": "파일 읽기",
+      "right_files_change": "파일 읽기 및 변경",
+      "right_directory": "사용자와 그들의 일정 여유 시간 조회",
+      "right_other": "그 외: {names}",
       "server": "서버 주소",
       "server_hint": "cloud.example.com",
       "username": "사용자 이름",
@@ -7118,6 +7521,12 @@
     "message_list": "메시지 목록",
     "reading_pane": "읽기 창",
     "name_unread": "{name}, 읽지 않음 {count}개",
+    "name_count": "{name}, {count}",
+    "app_signed_out": "{name}에서 로그아웃됨",
+    "app_offline": "{name}에 연결되지 않음",
+    "app_unknown": "{name}의 개수를 알 수 없음",
+    "app_silent": "{name}에서 응답 없음",
+    "app_sign_in": "새 탭에서 로그인",
     "expand_folder": "{name} 펼치기",
     "collapse_folder": "{name} 접기",
     "resize_sidebar": "사이드바 크기 조정",
@@ -7181,6 +7590,7 @@
     "close": "닫기",
     "unread": "읽지 않음",
     "unread_count": "읽지 않음 {count}개",
+    "dismiss": "무시",
     "level_error": "오류",
     "level_warning": "경고"
   },
@@ -7312,6 +7722,10 @@
     "action_mark_read": "읽은 상태로 표시",
     "action_reply": "답장",
     "reply_placeholder": "답장 쓰기"
+  },
+  "team_push": {
+    "mentioned_you": "{name}님이 “{subject}”에서 회원님을 언급했습니다",
+    "mentioned_hidden": "팀 메일함에서 회원님이 언급되었습니다"
   },
   "structured_mail_calendar": {
     "add_to_calendar": "캘린더에 추가",
@@ -7699,14 +8113,20 @@
       "added": "주소를 추가했습니다.",
       "saved": "주소를 저장했습니다.",
       "deleted": "주소를 삭제했습니다.",
-      "delete_title": "이 주소를 삭제할까요?"
+      "delete_title": "이 주소를 삭제할까요?",
+      "offer_new_mail": "새 메일에 표시. 끄면: 이 주소로 온 메일에 답장할 때만 사용해요.",
+      "offer_new_mail_named": "새 메일에 {address} 표시"
     },
     "signatures": {
       "title": "서명",
-      "description": "작성한 메시지 끝에 붙습니다. 주소마다 서명이 따로 있습니다.",
+      "description": "작성한 메시지 끝에 붙습니다. 주소마다 서명이 따로 있거나 다른 주소의 서명을 씁니다.",
       "saved": "서명을 저장했습니다.",
       "error": "서명을 저장하지 못했습니다. 다시 시도하세요.",
-      "no_addresses": "아직 보낼 수 있는 주소가 없습니다."
+      "no_addresses": "아직 보낼 수 있는 주소가 없습니다.",
+      "use_label": "서명",
+      "own": "이 주소의 서명",
+      "same_as": "{address}와 같음",
+      "shared_note": "{address}의 서명을 써요. 수정은 그 주소에서 하세요."
     },
     "search": {
       "addresses": "ID 아이덴티티 별칭 보낸 사람 보낸 사람 주소 발신 주소 identity alias sender",

@@ -26,6 +26,9 @@ import {
   UNLOCKABLE_SETTING_KEYS,
 } from '@/lib/accessibility-settings';
 import { locales } from '@/i18n/routing';
+import { UNREAD_SECTION_SIZES } from '@/lib/unread-first';
+import { COMPOSE_PLACEMENTS } from '@/lib/compose-placement';
+import { EVENT_LENGTHS } from '@/lib/calendar-event-length';
 
 /** Which store holds the setting. */
 export type SettingsStoreName = 'settings' | 'theme' | 'locale' | 'calendar';
@@ -162,7 +165,7 @@ const ENTRIES: SettingSchemaEntry[] = [
   // --- Appearance ---
   choice('theme', 'appearance', `${AP}theme.label`, opts(`${AP}theme.`, ['light', 'dark', 'system']), { store: 'theme' }),
   choice('density', 'appearance', `${AP}list_density.label`,
-    opts(`${AP}list_density.`, ['extra-compact', 'compact', 'regular', 'comfortable'], { 'extra-compact': 'extra_compact' })),
+    opts(`${AP}list_density.`, ['extra-compact', 'compact', 'regular', 'regular-no-avatars', 'comfortable'], { 'extra-compact': 'extra_compact', 'regular-no-avatars': 'regular_no_avatars' })),
   choice('interfaceLayout', 'appearance', `${AP}interface_layout.label`,
     opts(`${AP}interface_layout.`, ['default', 'mountain-view'], { 'mountain-view': 'mountain_view' })),
   choice('mailLayout', 'appearance', `${EB}mail_layout.label`, opts(`${EB}mail_layout.`, ['split', 'focus', 'horizontal'])),
@@ -171,7 +174,10 @@ const ENTRIES: SettingSchemaEntry[] = [
   bool('showToolbarLabels', 'appearance', `${AP}toolbar_labels.label`),
   bool('colorfulSidebarIcons', 'appearance', `${AP}colorful_sidebar_icons.label`),
   bool('showFolderTotalCount', 'appearance', `${AP}show_folder_total_count.label`),
+  bool('hideUnsubscribedFolders', 'organize', 'settings.folders.hide_unsubscribed.label'),
   bool('sidebarAccountSwitcher', 'appearance', `${AP}sidebar_account_switcher.label`),
+  choice('composePlacement', 'appearance', `${AP}compose_placement.label`,
+    opts(`${AP}compose_placement.`, COMPOSE_PLACEMENTS)),
   bool('showRailAccountList', 'appearance', `${AP}show_rail_account_list.label`),
   bool('proInterface', 'appearance', `${AP}pro_interface.label`),
   bool('enableUnifiedMailbox', 'appearance', `${AP}unified_mailbox.label`),
@@ -208,6 +214,8 @@ const ENTRIES: SettingSchemaEntry[] = [
   bool('listColumns', 'message_list', `${EB}list_columns.label`),
   choice('mvInboxType', 'message_list', `${EB}inbox_type.label`,
     opts(`${EB}inbox_type.`, ['default', 'unread-first'], { 'unread-first': 'unread_first' })),
+  choice('mvUnreadSectionSize', 'message_list', `${EB}unread_section_size.label`,
+    opts(`${EB}unread_section_size.`, UNREAD_SECTION_SIZES)),
   // A switch on the page: on = every folder.
   choice('messageListOrderScope', 'message_list', `${AP}message_list_order.scope.label`, [
     { value: 'inbox', label: OFF_LABEL },
@@ -216,6 +224,7 @@ const ENTRIES: SettingSchemaEntry[] = [
   bool('tintListRowsByTag', 'message_list', `${AP}tint_list_rows.label`),
   bool('showVerificationCodes', 'message_list', `${EB}show_verification_codes.label`),
   bool('showAttachmentChips', 'message_list', `${EB}show_attachment_chips.label`),
+  bool('showTagChips', 'message_list', `${EB}show_tag_chips.label`),
   // Both make the server fetch the sender's domain: the assistant may only switch them off.
   bool('senderFavicons', 'privacy', 'settings.advanced.sender_favicons.label', { thirdParty: true, only: false }),
   bool('showAvatarsInJunk', 'privacy', 'settings.advanced.show_avatars_in_junk.label', { thirdParty: true, only: false }),
@@ -248,6 +257,9 @@ const ENTRIES: SettingSchemaEntry[] = [
   // --- Reading ---
   choice('markAsReadDelay', 'reading', `${EB}mark_read.label`,
     opts(`${EB}mark_read.`, [0, 3000, 5000, -1], { 0: 'instant', 3000: 'delay_3s', 5000: 'delay_5s', '-1': 'never' })),
+  bool('markReadOnReply', 'reading', `${EB}mark_read_on_reply.label`),
+  choice('messageDoubleClick', 'reading', `${EB}message_double_click.label`,
+    opts(`${EB}message_double_click.`, ['reading-pane', 'new-window'], { 'reading-pane': 'reading_pane', 'new-window': 'new_window' })),
   bool('returnToListAfterAction', 'reading', `${EB}return_to_list_after_action.label`),
   choice('messageSpacing', 'reading', `${EB}message_spacing.label`, opts(`${EB}message_spacing.`, ['auto', 'always', 'edge'])),
   bool('emailAlwaysLightMode', 'reading', `${EB}always_light_mode.label`),
@@ -270,9 +282,12 @@ const ENTRIES: SettingSchemaEntry[] = [
   bool('recipientMentionsEnabled', 'composing', `${EB}recipient_mentions.label`),
   choice('mentionAddsRecipientTo', 'composing', `${EB}mention_adds_recipient.label`,
     opts(`${EB}mention_adds_recipient.`, ['to', 'cc', 'off'])),
+  bool('sharedSentRecipientSuggestions', 'composing', `${EB}shared_sent_recipients.label`),
   bool('rtlEditingSupport', 'composing', `${EB}rtl_editing.label`),
   bool('replyUnderMessage', 'composing', `${EB}reply_under_message.label`),
   bool('quickReplyEnabled', 'composing', `${EB}quick_reply.label`),
+  choice('replyQuoteDisplay', 'composing', `${EB}reply_quote.label`,
+    opts(`${EB}reply_quote.`, ['collapsed', 'expanded'])),
   bool('autoSelectReplyIdentity', 'composing', 'compose_words.reply_from_received.label'),
   // The page shows it only while the composer may rewrite From.
   choice('replyIdentityMatch', 'composing', `${EB}reply_identity_match.label`,
@@ -297,6 +312,8 @@ const ENTRIES: SettingSchemaEntry[] = [
   bool('emptySubjectWarningEnabled', 'composing', `${EB}empty_subject_warning.label`),
   bool('placeholderWarningEnabled', 'composing', `${EB}placeholder_warning.label`),
   bool('requestReadReceiptDefault', 'privacy', `${EB}request_read_receipt.label`),
+  bool('requestDsnDefault', 'privacy', `${EB}request_dsn.label`),
+  bool('archiveAfterReply', 'composing', `${EB}archive_after_reply.label`, { gate: 'archiveActionEnabled' }),
   // No "always": that sends a receipt mail by itself.
   choice('readReceiptResponse', 'privacy', `${EB}read_receipt_response.label`,
     opts(`${EB}read_receipt_response.`, ['ask', 'never'])),
@@ -319,6 +336,8 @@ const ENTRIES: SettingSchemaEntry[] = [
 
   // --- Calendar ---
   choice('viewMode', 'calendar', `${CAL}default_view`, opts('calendar.views.', ['month', 'week', 'day', 'agenda']), { store: 'calendar' }),
+  // Minutes read "30 minutes", "1.5 hours": formatted.
+  choice('defaultEventLength', 'calendar', `${CAL}default_event_length`, EVENT_LENGTHS.map((value) => ({ value, label: null }))),
   bool('calendarInvitationParsingEnabled', 'calendar', `${CAL}invitation_parsing`),
   bool('showTimeInMonthView', 'calendar', `${CAL}show_time_in_month_view`),
   bool('calendarTintedEvents', 'calendar', `${CAL}tinted_events`),
@@ -335,8 +354,10 @@ const ENTRIES: SettingSchemaEntry[] = [
     opts(`${CAL}hover_preview_`, ['instant', 'delay-500ms', 'delay-1s', 'delay-2s', 'off'],
       { 'delay-500ms': 'delay_500ms', 'delay-1s': 'delay_1s', 'delay-2s': 'delay_2s' })),
   bool('showBirthdayCalendar', 'calendar', `${CAL}show_birthday_calendar`),
+  bool('hideUnsubscribedCalendars', 'calendar', 'calendar.management.hide_unsubscribed.label'),
   bool('enableCalendarTasks', 'calendar', `${CAL}enable_tasks`, { gate: 'calendarTasksEnabled' }),
   bool('showTasksOnCalendar', 'calendar', `${CAL}show_tasks_on_calendar`, { gate: 'calendarTasksEnabled' }),
+  bool('showTasksApp', 'calendar', `${CAL}show_tasks_app`, { gate: 'calendarTasksEnabled' }),
 
   // --- Contacts ---
   bool('groupContactsByLetter', 'contacts', 'settings.contacts.group_by_letter_label'),
@@ -430,8 +451,10 @@ export const DENIED_SETTINGS: readonly string[] = [
   // A browser voice id the model can't know.
   'readAloudVoice',
   // Maps and lists keyed by server ids.
-  'allMailFolderIds', 'hiddenSharedMailAccounts', 'sharedMailAccountOrder', 'notificationMutes', 'hiddenCompanyCalendars', 'sharedCalendarColors',
-  'folderIcons', 'folderCountModes', 'preferredIdentityIds',
+  'allMailFolderIds', 'hiddenSharedMailAccounts', 'sharedMailAccountOrder', 'unifiedExcludedSharedAccounts', 'notificationMutes', 'hiddenCompanyCalendars', 'sharedCalendarColors', 'calendarVisibility',
+  'folderIcons', 'folderCountModes', 'favoriteFolders', 'preferredIdentityIds', 'signatureSources', 'replyOnlyIdentities',
+  // Saved search criteria can contain private text and belong to their account.
+  'savedSearches',
   // App bookkeeping and UI state, not preferences.
   'onboardingCompleted', 'tourCompleted', 'emailKeywordsChoiceTracked', 'mvUnreadSectionCollapsed', 'mvEverythingElseCollapsed',
   'vacationCalendarBlocks', 'explicitSettings', 'proofreadingNoticeSeen',

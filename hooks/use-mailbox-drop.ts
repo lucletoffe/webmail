@@ -3,7 +3,7 @@
 import { useCallback, useState, DragEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Mailbox, Email } from "@/lib/jmap/types";
-import { useEmailStore, isAggregateListView, mailboxesInView, restoreBatchesFor, type EmailRestoreBatch, type CrossAccountMoveReceipt } from "@/stores/email-store";
+import { useEmailStore, listShowsEachMessageIn, isAggregateListView, mailboxesInView, restoreBatchesFor, type EmailRestoreBatch, type CrossAccountMoveReceipt } from "@/stores/email-store";
 import { useShallow } from "zustand/react/shallow";
 import { emailKeyFor } from "@/lib/thread-utils";
 import { useAuthStore } from "@/stores/auth-store";
@@ -12,7 +12,6 @@ import { dragDropHooks } from "@/lib/plugin-hooks";
 import { toast } from "@/stores/toast-store";
 import { getMailboxPath } from "@/lib/utils";
 import { batchToastTitle, selectionRowCount } from "@/lib/selection-toast";
-import { useSettingsStore } from "@/stores/settings-store";
 
 /**
  * Returns the source accountId for an email being dragged. In unified view
@@ -238,8 +237,8 @@ export function useMailboxDrop({ mailbox, accountId, onDropComplete, onSuccess, 
 
       const mailboxPath = getMailboxPath(mailbox, mailboxes);
       // Counted as the list shows them: conversations when it groups (mail-p3-7).
-      const disableThreading = useSettingsStore.getState().disableThreading;
-      const rows = emailIds.length === 1 ? 1 : selectionRowCount(draggedEmails.filter((em) => emailIds.includes(em.id)), emailIds.length, disableThreading);
+      const eachMessage = listShowsEachMessageIn(useEmailStore.getState());
+      const rows = emailIds.length === 1 ? 1 : selectionRowCount(draggedEmails.filter((em) => emailIds.includes(em.id)), emailIds.length, eachMessage);
 
       if (onSuccess) {
         onSuccess(rows, mailboxPath, restore, receipts);
@@ -247,7 +246,7 @@ export function useMailboxDrop({ mailbox, accountId, onDropComplete, onSuccess, 
         if (emailIds.length === 1) {
           toast.success(tListExtra("moved_to", { mailbox: mailboxPath }));
         } else {
-          toast.success(batchToastTitle(tRoot, "move", rows, disableThreading, mailboxPath));
+          toast.success(batchToastTitle(tRoot, "move", rows, eachMessage, mailboxPath));
         }
       }
 

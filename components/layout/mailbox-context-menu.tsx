@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { Mailbox, UnifiedMailboxRole } from "@/lib/jmap/types";
 import { getMailboxPath } from "@/lib/utils";
+import { canHideFolder } from "@/lib/folder-subscriptions";
 import { localizeMailboxName } from "@/lib/mailbox-label";
 import {
   ContextMenu,
@@ -30,6 +31,8 @@ import {
   RotateCcw,
   ArrowUp,
   ArrowDown,
+  Star,
+  StarOff,
 } from "@/components/icons";
 import { FolderRulesSubMenu } from "@/components/email/rules-menu";
 import { openMailExport } from "@/stores/mail-transfer-store";
@@ -45,7 +48,9 @@ export type MailboxContextTarget =
   /** `sharedAccountId`: the folder is a shared account's inbox standing for the
    *  whole account (compact shared mailboxes, #1342), so the account's entries
    *  are added. */
-  | { kind: "mailbox"; mailbox: Mailbox; hasChildren: boolean; sharedAccountId?: string }
+  | { kind: "mailbox"; mailbox: Mailbox; hasChildren: boolean; sharedAccountId?: string;
+      /** Opened on the folder's row under Favourites: it can move there (#1965). */
+      favorite?: boolean }
   | { kind: "folders-section"; accountId?: string }
   // A unified/cross-account row ("All Trash", "All Inbox", ...) - a virtual
   // aggregate, not a single mailbox, so only actions that make sense across
@@ -141,6 +146,8 @@ interface MailboxContextMenuProps {
   onRefresh?: () => void;
   /** Hide a shared account's mail folders from the sidebar (#1228). */
   onHideSharedAccount?: (accountId: string) => void;
+  /** Unsubscribe from an own folder so it leaves the sidebar; only while unsubscribed folders are hidden (#1398). */
+  onHideFolder?: (mailboxId: string) => void;
   /** Move a shared account one place up or down among the visible ones. */
   sharedAccountOrder?: {
     canMove: (accountId: string, direction: "up" | "down") => boolean;
@@ -148,6 +155,13 @@ interface MailboxContextMenuProps {
   };
   /** Omitted when muting has no effect (no emailPush filter on the server). */
   notifications?: MailboxNotificationActions;
+  /** Favourite folders at the top of the folder list (#1965). */
+  favorites?: {
+    has: (mailboxId: string) => boolean;
+    toggle: (mailboxId: string) => void;
+    canMove: (mailboxId: string, direction: "up" | "down") => boolean;
+    move: (mailboxId: string, direction: "up" | "down") => void;
+  };
 }
 
 export function MailboxContextMenu({
@@ -170,8 +184,10 @@ export function MailboxContextMenu({
   onImportEmail,
   onRefresh,
   onHideSharedAccount,
+  onHideFolder,
   sharedAccountOrder,
   notifications,
+  favorites,
 }: MailboxContextMenuProps) {
   const t = useTranslations("mailbox_context_menu");
   const tP2 = useTranslations("mail_p2_folders");
@@ -317,6 +333,9 @@ export function MailboxContextMenu({
   const isSystem =
     !!mailbox.role &&
     ["inbox", "sent", "drafts", "trash", "junk", "archive"].includes(mailbox.role);
+  // A folder of the user's own empties into the Trash, after a confirm
+  // (#1785). The Inbox and the other system folders keep their menus short.
+  const emptiesToTrash = !isSystem && mailbox.role !== "scheduled";
   const canRename = mailbox.myRights?.mayRename !== false && !isSystem;
   const canDelete = mailbox.myRights?.mayDelete !== false && !isSystem;
   const canCreateChild = mailbox.myRights?.mayCreateChild !== false;
@@ -360,6 +379,36 @@ export function MailboxContextMenu({
 
       <ContextMenuSeparator />
 
+      {favorites && (() => {
+        const favorite = favorites.has(mailbox.id);
+        return (
+          <>
+            {target.favorite && favorites.canMove(mailbox.id, "up") && (
+              <ContextMenuItem
+                icon={ArrowUp}
+                label={t("move_shared_account_up")}
+                onClick={() => handleAction(() => favorites.move(mailbox.id, "up"))}
+                testId="mailbox-move-favorite-up"
+              />
+            )}
+            {target.favorite && favorites.canMove(mailbox.id, "down") && (
+              <ContextMenuItem
+                icon={ArrowDown}
+                label={t("move_shared_account_down")}
+                onClick={() => handleAction(() => favorites.move(mailbox.id, "down"))}
+                testId="mailbox-move-favorite-down"
+              />
+            )}
+            <ContextMenuItem
+              icon={favorite ? StarOff : Star}
+              label={favorite ? t("remove_from_favorites") : t("add_to_favorites")}
+              onClick={() => handleAction(() => favorites.toggle(mailbox.id))}
+              testId="mailbox-favorite"
+            />
+          </>
+        );
+      })()}
+
       {/* Trash and Spam hold mail on its way out: no subfolders, no imports (mail-p3-12). */}
       {!isTrashOrJunk && (
         <ContextMenuItem
@@ -401,6 +450,15 @@ export function MailboxContextMenu({
           />
         );
       })()}
+      {onHideFolder && canHideFolder(mailbox) && (
+        <ContextMenuItem
+          icon={EyeOff}
+          label={t("hide_folder")}
+          onClick={() => handleAction(() => onHideFolder(mailbox.id))}
+          disabled={offline}
+          testId="mailbox-hide-folder"
+        />
+      )}
 
       {target.sharedAccountId && (
         <>
@@ -454,6 +512,16 @@ export function MailboxContextMenu({
           disabled={!onEmptyFolder || mailbox.totalEmails === 0 || !canRemoveItems || offline}
           destructive
           testId="mailbox-empty"
+        />
+      )}
+      {emptiesToTrash && (
+        <ContextMenuItem
+          icon={FolderX}
+          label={tP2("empty_folder")}
+          onClick={() => handleAction(() => onEmptyFolder?.(mailbox.id))}
+          disabled={!onEmptyFolder || mailbox.totalEmails === 0 || !canRemoveItems || offline}
+          destructive
+          testId="mailbox-empty-folder"
         />
       )}
       {!isSystem && (

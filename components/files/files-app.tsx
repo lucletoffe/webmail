@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo, useId } from "react";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { canPickFolder, isPickerCancelled, pickFolder, type FolderHandle } from "@/lib/attachments/save-to-folder";
 import { useTranslations } from "next-intl";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
@@ -15,7 +16,9 @@ import { filesDropTarget, hasQueuedFilesUpload, setFilesDropTarget, subscribeQue
 import { getDroppedFilesAndFolders } from "@/lib/webdav/drop-utils";
 import { isInternalDrag } from "@/components/files/file-item-parts";
 import { isTrashLocation } from "@/lib/files-trash";
+import { departing, namesOfNode } from "@/lib/file-list-motion";
 import { fileErrorKind, isPartialCopy } from "@/lib/file-errors";
+import { useUploadRateLimitText } from "@/hooks/use-upload-rate-limit-text";
 import { toast } from "@/stores/toast-store";
 import { cn, formatFileSize } from "@/lib/utils";
 import { NavigationRail } from "@/components/layout/navigation-rail";
@@ -87,7 +90,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
   const activeAccountId = useAuthStore((s) => s.activeAccountId);
   const getClientForAccount = useAuthStore((s) => s.getClientForAccount);
   const accounts = useAccountStore((s) => s.accounts);
-  const { showAppsModal, inlineApp, loadedApps, handleManageApps, handleInlineApp, closeInlineApp, closeAppsModal } = useSidebarApps();
+  const { showAppsModal, inlineApp, handleManageApps, handleInlineApp, closeInlineApp, closeAppsModal } = useSidebarApps();
   const [initialCheckDone, setInitialCheckDone] = useState(() => useAuthStore.getState().isAuthenticated && !!useAuthStore.getState().client);
   const { quota: mailQuota, isPushConnected } = useEmailStore();
   // In the desktop app the engine keeps the storage Files counts against: the ring shows the
@@ -124,6 +127,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
     duplicateResource,
     downloadResources,
     downloadZip,
+    downloadToFolder,
     moveToFolderId,
     moveNode,
     cutResources,
@@ -363,6 +367,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
 
   // What the server said went wrong, as the second line under an action's
   // own error message; undefined when it said nothing specific.
+  const rateLimitText = useUploadRateLimitText();
   const serverReason = useCallback((err: unknown): string | undefined => {
     switch (fileErrorKind(err)) {
       case "overQuota": return t("error_over_quota");
@@ -370,9 +375,10 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
       case "invalidName": return t("error_invalid_name");
       case "forbidden": return t("error_forbidden");
       case "tooLarge": return t("error_too_large");
+      case "rateLimited": return rateLimitText(err);
       default: return undefined;
     }
-  }, [t]);
+  }, [t, rateLimitText]);
   // A copy that stopped part-way and could not all be taken back says so too.
   const failureReason = useCallback((err: unknown): string | undefined => {
     const reason = serverReason(err);
@@ -391,7 +397,9 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
     if (report.failed.length === 0) return;
     const names = report.failed.slice(0, 3).map((f) => f.name).join(", ")
       + (report.failed.length > 3 ? ", …" : "");
-    const reason = failureReason(report.failed[0].error);
+    // Too many uploads explains every file after it, so it is the one named.
+    const shown = report.failed.find((f) => fileErrorKind(f.error) === "rateLimited") ?? report.failed[0];
+    const reason = failureReason(shown.error);
     toast.error(t("upload_failed", { count: report.failed.length }), reason ? `${names}: ${reason}` : names);
   }, [t, tPc, failureReason]);
 
@@ -484,7 +492,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
       });
       if (!confirmed) return;
       try {
-        const count = await purgeResources(names);
+        const count = await departing(names, () => purgeResources(names));
         if (count > 0) toast.success(t("deleted_forever", { count }));
       } catch (err) {
         console.error("Failed to delete:", err);
@@ -494,7 +502,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
     }
     if (deletesToTrash(currentParentIdForDelete)) {
       try {
-        const count = await trashResources(names);
+        const count = await departing(names, () => trashResources(names));
         if (count > 0) {
           toast.success(t("moved_to_trash", { count }), {
             action: { label: t("undo"), onClick: handleUndo },
@@ -516,7 +524,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
     });
     if (!confirmed) return;
     try {
-      if (names.length === 1 ? !await deleteResource(names[0]) : !await deleteResources(names)) return;
+      if (!await departing(names, () => names.length === 1 ? deleteResource(names[0]) : deleteResources(names))) return;
       toast.success(t("deleted_forever", { count: names.length }));
     } catch (err) {
       console.error("Failed to delete:", err);
@@ -528,7 +536,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
 
   const handleRestore = useCallback(async (names: string[]) => {
     try {
-      const count = await restoreResources(names);
+      const count = await departing(names, () => restoreResources(names));
       if (count > 0) toast.success(t("restored", { count }));
     } catch (err) {
       console.error("Failed to restore:", err);
@@ -615,6 +623,49 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
     }
   }, [downloadZip, t, tPc, failureReason]);
 
+  // #1810: a folder saved into a folder on this computer, a file at a time,
+  // where the browser can ask for one: no zip to build first, which took
+  // long and held everything in memory. Same progress toast as the zip.
+  const handleDownloadToFolder = useCallback(async (ids: string[]) => {
+    let target: FolderHandle;
+    try {
+      // First, before any await: the browser asks only from the click.
+      target = await pickFolder();
+    } catch (err) {
+      if (!isPickerCancelled(err)) toast.error(t("download_error"), failureReason(err));
+      return;
+    }
+    const controller = new AbortController();
+    const toastId = toast.progress(t("downloading_to_folder", { folder: target.name }), {
+      progress: 0,
+      action: { label: t("cancel"), onClick: () => controller.abort() },
+    });
+    try {
+      const result = await downloadToFolder(ids, target, {
+        signal: controller.signal,
+        onProgress: ({ progress, current }) => toast.update(toastId, { progress, message: current }),
+      });
+      toast.dismiss(toastId);
+      // Downloads off: the policy said so itself.
+      if (!result) return;
+      if (result.saved === result.total) {
+        toast.success(t("downloaded_to_folder", { count: result.saved, folder: result.folder }));
+      } else if (result.saved > 0) {
+        toast.warning(t("downloaded_to_folder_partial", { saved: result.saved, total: result.total, folder: result.folder }));
+      } else if (result.stopped !== "policy") {
+        toast.error(t("download_to_folder_failed", { folder: result.folder }));
+      }
+    } catch (err) {
+      toast.dismiss(toastId);
+      if (err instanceof DOMException && err.name === "AbortError") {
+        toast.info(tPc("download_cancelled"));
+        return;
+      }
+      console.error("Failed to download to a folder:", err);
+      toast.error(t("download_to_folder_failed", { folder: target.name }), failureReason(err));
+    }
+  }, [downloadToFolder, t, tPc, failureReason]);
+
   // A document format the editor can create starts from a blank template
   // and opens in the editor (#1393); any other name is an empty text file.
   const handleCreateFile = useCallback(async (name: string) => {
@@ -647,7 +698,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
 
   const handleMoveTo = useCallback(async (names: string[], targetId: string | null) => {
     try {
-      if (!await moveToFolderId(names, targetId)) return;
+      if (!await departing(names, () => moveToFolderId(names, targetId))) return;
       toast.success(t("move_success", { count: names.length }), {
         action: { label: t("undo"), onClick: handleUndo },
       });
@@ -659,7 +710,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
 
   const handleMoveNode = useCallback(async (id: string, targetId: string | null) => {
     try {
-      if (!await moveNode(id, targetId)) return;
+      if (!await departing(namesOfNode(id), () => moveNode(id, targetId))) return;
       toast.success(t("move_success", { count: 1 }), {
         action: { label: t("undo"), onClick: handleUndo },
       });
@@ -773,7 +824,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
     // A folder of the own drive goes to the trash; one of a shared drive is gone for good.
     if (deletesToTrash(id)) {
       try {
-        if (!await trashNode(id)) return;
+        if (!await departing(namesOfNode(id), () => trashNode(id))) return;
         toast.success(t("moved_to_trash", { count: 1 }), {
           action: { label: t("undo"), onClick: handleUndo },
         });
@@ -791,7 +842,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
     });
     if (!confirmed) return;
     try {
-      if (!await deleteNode(id)) return;
+      if (!await departing(namesOfNode(id), () => deleteNode(id))) return;
       toast.success(t("deleted_forever", { count: 1 }));
     } catch (err) {
       console.error("Failed to delete:", err);
@@ -1031,7 +1082,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
 
       <div className="flex flex-col flex-1 min-w-0">
         {inlineApp && (
-          <InlineAppView apps={loadedApps} activeAppId={inlineApp!.id} onClose={closeInlineApp} />
+          <InlineAppView app={inlineApp} onClose={closeInlineApp} />
         )}
         <div className={cn("flex flex-1 min-h-0", inlineApp && "hidden")}>
           <div className="flex-1 min-w-0 flex flex-col">
@@ -1069,6 +1120,7 @@ export function FilesApp({ linkSegments: routeSegments }: FilesAppProps = {}) {
                   onDownload={handleDownload}
                   onBatchDownload={handleBatchDownload}
                   onDownloadZip={handleDownloadZip}
+                  onDownloadToFolder={canPickFolder() ? (ids) => void handleDownloadToFolder(ids) : undefined}
                   onRefresh={refresh}
                   onToggleSelect={toggleSelect}
                   onClearSelection={clearSelection}

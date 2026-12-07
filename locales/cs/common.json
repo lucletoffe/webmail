@@ -6,6 +6,7 @@
     "username_placeholder": "uzivatel@example.com",
     "password_label": "Heslo",
     "password_placeholder": "Zadejte heslo",
+    "forgot_password": "Zapomněli jste heslo?",
     "jmap_server_label": "Server",
     "jmap_server_auto_picked": "Server vybrán podle domény vašeho e-mailu.",
     "sign_in": "Přihlásit se",
@@ -23,7 +24,9 @@
       "totp_invalid": "Neplatný ověřovací kód. Zkontrolujte svou ověřovací aplikaci a zkuste to znovu.",
       "oauth_discovery_failed": "SSO je povoleno, ale nelze se připojit k poskytovateli identity. Zkontrolujte konfiguraci OAuth.",
       "oauth_issuer_mismatch": "Přihlášení přes tohoto poskytovatele není správně nastaveno. Správce musí nastavit jeho adresu vydavatele (issuer).",
-      "token_exchange_failed": "Heslo a kód byly přijaty, ale poštovní server odmítl pro tuto aplikaci zahájit relaci. Požádejte správce o kontrolu nastavení klienta OAuth."
+      "token_exchange_failed": "Heslo a kód byly přijaty, ale poštovní server odmítl pro tuto aplikaci zahájit relaci. Požádejte správce o kontrolu nastavení klienta OAuth.",
+      "login_refused": "Poštovní server toto přihlášení odmítl dříve, než ověřil váš kód. Požádejte správce, aby zkontroloval nastavení klienta OAuth.",
+      "primary_sign_in_required": "Nejdřív se přihlaste ke svému hlavnímu účtu. Tento server lze přidat jen jako další účet."
     },
     "show_password": "Zobrazit heslo",
     "hide_password": "Skrýt heslo",
@@ -75,6 +78,19 @@
       "description": "This sign-in page was opened by an app on this device. Your sign-in for {username} will be handed to the app that registered the Bulwark link. Continue only if you started this from the Bulwark mobile app.",
       "confirm": "Hand over to the app",
       "cancel": "Stay in the webmail"
+    },
+    "web_app": {
+      "entry_title": "Zadejte kód z prohlížeče",
+      "code_label": "Kód",
+      "continue": "Pokračovat",
+      "cancel": "Zrušit",
+      "start_again": "Začít znovu",
+      "wrong_code": "Špatný kód. {count, plural, one {Zbývá # pokus} few {Zbývají # pokusy} many {Zbývá # pokusu} other {Zbývá # pokusů}}.",
+      "not_ready": "Nejdřív dokončete přihlášení v prohlížeči.",
+      "failed": "Přihlášení se nezdařilo. Zkuste to znovu.",
+      "expired": "Platnost tohoto přihlášení vypršela.",
+      "display_title": "Zadejte tento kód v aplikaci {app}",
+      "display_warning": "Zadejte ho jen v aplikaci {app} na tomto zařízení. Tento kód nikdy nikomu nedávejte."
     },
     "oauth_completing": "Dokončování přihlášení...",
     "oauth_error": {
@@ -138,6 +154,7 @@
     "filter_values_hint": "Více hodnot oddělte čárkami."
   },
   "sidebar": {
+    "sign_in_again": "Přihlásit se znovu",
     "close": "Zavřít",
     "compose": "Napsat",
     "compose_hint": "Napsat (c)",
@@ -158,6 +175,7 @@
     "settings": "Nastavení",
     "admin": "Administrace",
     "files": "Soubory",
+    "tasks": "Úkoly",
     "loading_mailboxes": "Načítání schránek...",
     "push_connected": "Aktualizace v reálném čase aktivní",
     "push_disconnected": "Aktualizace v reálném čase neaktivní",
@@ -211,6 +229,7 @@
     "show_fewer_tags": "Zobrazit méně",
     "folders": "Složky",
     "your_folders": "Vaše složky",
+    "favorites": "Oblíbené",
     "create_folder": "Vytvořit složku",
     "show_more": "Více",
     "show_fewer": "Méně",
@@ -239,7 +258,9 @@
     "mv_add_another_account": "Přidat další účet",
     "mv_manage_account": "Spravovat účet",
     "mv_storage_used": "Využito {percent} % z {total}",
-    "accessibility": "Přístupnost"
+    "accessibility": "Přístupnost",
+    "folder_hidden": "Složka je skrytá. Znovu ji zobrazíte v Nastavení › Složky a štítky.",
+    "folder_hide_failed": "Složku se nepodařilo skrýt."
   },
   "account_unread": {
     "others": "Nepřečtené v ostatních účtech: {count}",
@@ -350,7 +371,9 @@
     "sections": {
       "unread": "Nepřečtené",
       "everything_else": "Vše ostatní",
-      "unread_empty": "Přečetli jste všechny zprávy v doručené poště."
+      "unread_empty": "Přečetli jste všechny zprávy v doručené poště.",
+      "unread_newer": "Novější nepřečtené",
+      "unread_older": "Starší nepřečtené"
     },
     "columns": {
       "from": "Od",
@@ -378,6 +401,8 @@
     "replied": "Zodpovězeno",
     "forwarded": "Přeposláno",
     "has_attachment": "Obsahuje přílohu",
+    "high_importance": "Vysoká důležitost",
+    "low_importance": "Nízká důležitost",
     "conversations_range": "{from}–{to, number} z {total, number}",
     "conversations_count": "{count} z {total} konverzací",
     "conversations_count_plus": "Více než {count} konverzací",
@@ -789,7 +814,8 @@
       "event_status_tentative": "Nezávazně",
       "event_status_cancelled": "Zrušeno",
       "expand": "Zobrazit podrobnosti",
-      "collapse": "Skrýt podrobnosti"
+      "collapse": "Skrýt podrobnosti",
+      "optional_role": "Vaše účast je nepovinná"
     },
     "send": "Odeslat",
     "more": "více",
@@ -965,6 +991,50 @@
     "restore_to": "Přesunout zpět do složky {folder}",
     "delete_forever": "Smazat natrvalo"
   },
+  "team_mailboxes": {
+    "note": "Poznámka",
+    "add_note": "Přidat poznámku",
+    "field_label": "Poznámka",
+    "placeholder": "Poznámka pro tým, @ pro zmínku",
+    "chars_left": "{count, plural, one {Zbývá # znak} few {Zbývají # znaky} many {Zbývá # znaku} other {Zbývá # znaků}}",
+    "too_long": "{count, plural, one {O # znak delší} few {O # znaky delší} many {O # znaku delší} other {O # znaků delší}}",
+    "sending": "Odesílání…",
+    "save_failed": "Poznámku se nepodařilo uložit.",
+    "retry": "Zkusit znovu",
+    "full": "Tato schránka je plná. Obraťte se na správce.",
+    "read_only": "Do této schránky nelze ukládat poznámky. Obraťte se na správce.",
+    "read_only_member": "Poznámky zde můžete číst, ale ne psát.",
+    "offline": "Jste offline. Poznámky půjde psát, až budete znovu online.",
+    "team_only": "Vidí to jen váš tým",
+    "list_label": "Poznámky",
+    "delete": "Smazat poznámku",
+    "note_from": "Poznámka od {name}, {time}",
+    "new_note_from": "Nová poznámka od {name}",
+    "deleted": "Poznámka smazána",
+    "undo": "Zpět",
+    "delete_failed": "Poznámku se nepodařilo smazat.",
+    "load_failed": "Poznámky se nepodařilo načíst.",
+    "timeline_assigned": "{name} to přidělil(a) {assignee}",
+    "timeline_took": "{name} to převzal(a)",
+    "timeline_unassigned": "{name} zrušil(a) přidělení",
+    "timeline_unassigned_person": "{name} zrušil(a) přidělení pro {assignee}",
+    "timeline_left": "{name} už na tom nepracuje",
+    "timeline_done": "{name} to označil(a) jako hotové",
+    "timeline_reopened": "{name} to znovu otevřel(a)",
+    "someone": "členovi týmu",
+    "summary_count": "{count, plural, one {# poznámka} few {# poznámky} many {# poznámky} other {# poznámek}}",
+    "summary_latest": "{name}: {text}",
+    "row_count_new": "{count, plural, one {# poznámka, nová} few {# poznámky, nové} many {# poznámky, nové} other {# poznámek, nové}}",
+    "filter_label": "Filtr",
+    "filter_open": "Otevřené",
+    "filter_mine": "Přidělené mně",
+    "filter_mentions": "Zmiňují mě",
+    "filter_notes": "S poznámkami",
+    "mention_list": "Lidé v tomto týmu",
+    "mentioned_you": "{name} vás zmínil(a) v „{subject}“",
+    "mentioned_you_hidden": "Byli jste zmíněni v týmové schránce",
+    "show": "Zobrazit"
+  },
   "mail_p3_actions": {
     "move_to_inbox": "Přesunout do Doručených",
     "delete_forever_title": "Smazat tuto zprávu natrvalo?",
@@ -1027,6 +1097,7 @@
     "reply_all_to": "Odpovědět všem",
     "forward_message": "Přeposlat",
     "from": "Od",
+    "from_account": "Účet: {name}",
     "to": "Komu",
     "cc": "Kopie",
     "bcc": "Skrytá kopie",
@@ -1103,6 +1174,12 @@
     "option_priority_high": "Vysoká",
     "option_priority_normal": "Normální",
     "option_priority_low": "Nízká",
+    "file_in": "Založit do složky",
+    "file_in_chosen": "Založit do {folder}",
+    "file_in_hint": "Po odeslání se vaše zpráva i ta, na kterou odpovídáte, přesunou do této složky",
+    "file_in_none": "Nezakládat",
+    "file_in_failed": "Odesláno, ale nepodařilo se založit do {folder}.",
+    "file_in_reply_elsewhere": "Originál přesunut do {folder}. Odpověď zůstává v Odeslaných, protože odešla z jiného účtu.",
     "validation": {
       "recipient_required": "Chcete-li zprávu odeslat, přidejte příjemce",
       "body_required": "Napište zprávu nebo připojte soubor",
@@ -1124,6 +1201,7 @@
     "recipients_refused": "Neodesláno: server odmítl {recipients}.",
     "recipients_partly_refused": "Server odmítl {recipients}. Ostatní příjemci zprávu dostanou.",
     "send_offline": "Zdá se, že jste offline. Zpráva tu zůstává, odešlete ji znovu, až budete online.",
+    "archive_after_reply_queued": "Zpráva se odešle, až budete znovu online. Původní zpráva zůstane v doručené poště.",
     "formatting": "Formátování",
     "send_recipients_rejected": "Neodesláno – server odmítl všechny příjemce.",
     "send_plugin_failed": "Neodesláno – plugin, který zajišťuje odeslání, selhal nebo trval příliš dlouho. Před opětovným odesláním zkontrolujte složku Odeslané.",
@@ -1225,9 +1303,11 @@
       "link_text": "Text",
       "link_invalid": "Adresa nesmí obsahovat mezery",
       "table": "Tabulka",
+      "format_painter": "Kopírovat formát",
       "clear_formatting": "Vymazat formátování",
       "undo": "Zpět",
       "redo": "Znovu",
+      "cell_background": "Pozadí buňky",
       "add_row_above": "Přidat řádek nad",
       "add_row_below": "Přidat řádek pod",
       "add_column_before": "Přidat sloupec před",
@@ -1293,6 +1373,10 @@
       "plain_text": "[Obrázek: {alt}]"
     }
   },
+  "upload_rate_limit": {
+    "retry_in": "Příliš mnoho nahrávání. Zkuste to znovu za {minutes, plural, one {# minutu} few {# minuty} many {# minuty} other {# minut}}.",
+    "retry_later": "Příliš mnoho nahrávání. Zkuste to znovu později."
+  },
   "attachment_rename": {
     "rename": "Přejmenovat",
     "rename_named": "Přejmenovat {name}",
@@ -1312,6 +1396,7 @@
     "from_sub_address": "Použít podadresu…",
     "from_edit_sender": "Upravit odesílatele…",
     "shortcut_insert_link": "Vložit odkaz",
+    "shortcut_paste_plain": "Vložit jako prostý text",
     "shortcut_save_draft": "Uložit koncept",
     "shortcut_show_cc": "Zobrazit kopii",
     "shortcut_show_bcc": "Zobrazit skrytou kopii"
@@ -1333,6 +1418,7 @@
     "success": "Úspěch",
     "cancel": "Zrušit",
     "save": "Uložit",
+    "ready_to_save": "Připraveno k uložení",
     "delete": "Odstranit",
     "edit": "Upravit",
     "close": "Zavřít",
@@ -1696,6 +1782,7 @@
         "extra_compact": "Velmi kompaktní",
         "compact": "Kompaktní",
         "regular": "Běžná",
+        "regular_no_avatars": "Běžná bez avatarů",
         "comfortable": "Pohodlná"
       },
       "interface_layout": {
@@ -1726,6 +1813,13 @@
         "label": "Přepínač účtů nahoře v postranním panelu",
         "description": "Zobrazí přepínač účtů nad složkami a kulaté tlačítko Napsat nad seznamem zpráv. Po vypnutí bude tlačítko Napsat nad složkami."
       },
+      "compose_placement": {
+        "label": "Tlačítko Napsat",
+        "description": "Kde je tlačítko Napsat na počítači. V telefonu je vždy nad seznamem zpráv.",
+        "floating": "Nad seznamem zpráv",
+        "sidebar": "Nahoře v panelu složek",
+        "rail": "Nahoře v navigačním panelu"
+      },
       "show_rail_account_list": {
         "label": "Zobrazovat avatary účtů v navigačním panelu",
         "description": "Zobrazovat samostatné ikony účtů ve spodní části navigačního panelu pro rychlé přepínání, s tlačítkem odhlášení níže."
@@ -1739,7 +1833,9 @@
         },
         "include_group": {
           "label": "Zahrnout skupinové schránky",
-          "description": "Zahrnout do sjednoceného zobrazení také sdílené/skupinové schránky."
+          "description": "Zahrnout do sjednoceného zobrazení také sdílené/skupinové schránky.",
+          "accounts_label": "Sdílené schránky ve sjednocené schránce",
+          "accounts_description": "Odškrtněte schránku, kterou nečtete každý den. Zůstane v postranním panelu."
         }
       },
       "all_mail": {
@@ -1815,6 +1911,8 @@
       "title": "E-mailové štítky",
       "description": "Vytvořte štítky pro třídění zpráv. Štítky se ukládají se zprávami na serveru.",
       "add_keyword": "Přidat štítek",
+      "sort_az": "Seřadit A–Z",
+      "sorted": "Štítky seřazeny A–Z",
       "empty": "Zatím nemáte žádné štítky.",
       "label_field": "Zobrazovaný název",
       "label_placeholder": "např. Práce, Osobní, Naliehavé",
@@ -2016,9 +2114,19 @@
     "email_behavior": {
       "inbox_type": {
         "label": "Typ doručené pošty",
-        "description": "„Nejdříve nepřečtené“ zobrazí 25 nejnovějších nepřečtených zpráv v samostatné sekci nad zbytkem doručené pošty",
+        "description": "„Nejdříve nepřečtené“ zobrazí nejnovější nepřečtené zprávy v samostatné sekci nad zbytkem doručené pošty",
         "default": "Výchozí",
         "unread_first": "Nejdříve nepřečtené"
+      },
+      "unread_section_size": {
+        "label": "Zobrazené nepřečtené zprávy",
+        "description": "Kolik nejnovějších nepřečtených zpráv zobrazí sekce „Nejdříve nepřečtené“",
+        "5": "5 zpráv",
+        "10": "10 zpráv",
+        "15": "15 zpráv",
+        "20": "20 zpráv",
+        "25": "25 zpráv",
+        "50": "50 zpráv"
       },
       "clear_search_on_folder_change": {
         "label": "Vymazat hledání při přepnutí složky",
@@ -2033,6 +2141,10 @@
       "request_read_receipt": {
         "label": "Standardně vyžadovat potvrzení o přečtení",
         "description": "Při psaní nové zprávy předem zapnout žádost o potvrzení o přečtení."
+      },
+      "request_dsn": {
+        "label": "Standardně vyžadovat oznámení o doručení",
+        "description": "Zapne oznámení o doručení u každé zprávy, kterou napíšete, pokud ho váš poštovní server nabízí."
       },
       "read_receipt_response": {
         "label": "Reagovat na žádosti o potvrzení o přečtení",
@@ -2117,6 +2229,10 @@
         "label": "Zobrazit přílohy v seznamu",
         "description": "Zobrazovat přiložené soubory pod každou zprávou, aby šly otevřít přímo ze seznamu. Ikona sponky se zobrazuje vždy."
       },
+      "show_tag_chips": {
+        "label": "Zobrazit štítky v seznamu",
+        "description": "Zobrazovat štítky vedle odesílatele nebo předmětu v seznamu zpráv"
+      },
       "plain_text_mode": {
         "label": "Pouze prostý text",
         "description": "Zakázat editor formátovaného textu a odesílat všechny e-maily pouze jako prostý text, včetně odpovědí a přeposílání"
@@ -2128,6 +2244,12 @@
       "quick_reply": {
         "label": "Rychlá odpověď",
         "description": "Zobrazit pole pro rychlou odpověď pod zprávami."
+      },
+      "reply_quote": {
+        "label": "Citovaný text v odpovědích",
+        "description": "Sbaleno skryje citované zprávy za •••. Rozbaleno je při otevření odpovědi zobrazí celé.",
+        "collapsed": "Sbaleno",
+        "expanded": "Rozbaleno"
       },
       "auto_select_reply_identity": {
         "label": "Automaticky vybírat adresu pro odpověď",
@@ -2180,7 +2302,7 @@
       },
       "always_light_mode": {
         "label": "Vždy zobrazovat zprávy ve světlém režimu",
-        "description": "Vykreslovat obsah e-mailu ve světlém režimu, i když je aplikace v tmavém režimu, aby se předešlo problémům s konverzí"
+        "description": "Zobrazovat e-maily i text, který píšete, na světlém pozadí, i když je aplikace v tmavém režimu"
       },
       "external_content": {
         "label": "Externí obsah",
@@ -2257,6 +2379,10 @@
         "label": "Upozornění na zástupné texty",
         "description": "Před odesláním zprávy, která stále obsahuje zástupné texty jako [TIME] nebo [Vaše jméno], nevyplněná pole šablony nebo nedokončený text jako TODO či TBD, požádat o potvrzení."
       },
+      "archive_after_reply": {
+        "label": "Po odpovědi archivovat",
+        "description": "Když odpovíte na zprávu v doručené poště nebo ji přepošlete, po odeslání vaší zprávy se archivuje."
+      },
       "recipient_mentions": {
         "label": "Zmiňovat příjemce pomocí @",
         "description": "Napsáním @ ve zprávě se nabídnou její příjemci a vloží se křestní jméno vybraného. Enter nebo Tab vybere zvýrazněné jméno."
@@ -2267,6 +2393,10 @@
         "to": "Přidat do Komu",
         "cc": "Přidat do Kopie",
         "off": "Nabízet jen příjemce"
+      },
+      "shared_sent_recipients": {
+        "label": "Navrhovat příjemce ze sdílených schránek",
+        "description": "Když odesíláte z adresy sdílené schránky, nabídnou se i lidé, kterým tato schránka psala. Po přihlášení se načtou nedávné zprávy ze složky Odeslané každé sdílené schránky."
       },
       "hide_inline_image_attachments": {
         "label": "Skrýt vložené obrázky ze seznamu příloh",
@@ -2282,6 +2412,16 @@
         "off": "Vypnuto",
         "seconds": "{seconds} sekund",
         "unsupported": "Aktuální účet neoznamuje podporu odloženého odeslání. Nastavení zůstane uloženo pro jiné účty."
+      },
+      "mark_read_on_reply": {
+        "label": "Označit jako přečtené, když odpovím nebo přepošlu",
+        "description": "Zpráva, na kterou odpovíte nebo kterou přepošlete, se označí jako přečtená, i když se zprávy při otevření nikdy neoznačují jako přečtené."
+      },
+      "message_double_click": {
+        "label": "Dvojklik na zprávu",
+        "description": "Co udělá dvojklik na zprávu v seznamu.",
+        "reading_pane": "Otevřít v podokně čtení",
+        "new_window": "Otevřít v novém okně"
       },
       "return_to_list_after_action": {
         "label": "Návrat do seznamu po smazání, archivaci, přesunutí nebo označení jako nepřečtené",
@@ -2440,6 +2580,9 @@
         "count": "{count, plural, one {# adresa} few {# adresy} many {# adresy} other {# adres}}",
         "empty": "Zatím žádné maskované adresy.",
         "website": "Web (nepovinné)",
+        "domain": "Doména",
+        "domain_default": "Výchozí doména",
+        "domain_not_allowed": "Server pro váš účet nepovoluje maskované adresy v této doméně. Zvolte jinou doménu.",
         "description": "Popis (nepovinné)",
         "no_website": "Neuvedeno",
         "enabled": "Zapnuto",
@@ -2562,6 +2705,7 @@
         "enable_tooltip": "Zapnout šifrování tímto klíčem",
         "configure_title": "Zapnout šifrování tímto klíčem",
         "enable_button": "Zapnout",
+        "in_use": "Používá se",
         "disable_tooltip": "Vypnout šifrování",
         "disable_title": "Vypnout šifrování uložených dat?",
         "disable_message": "Nová pošta se od teď ukládá bez šifrování.",
@@ -2775,7 +2919,16 @@
       "error_delete": "Složku se nepodařilo odstranit",
       "error_delete_has_children": "Složku nelze odstranit: stále obsahuje podsložky. Nejprve je odstraňte nebo přesuňte.",
       "error_delete_has_email": "Složku nelze odstranit: stále obsahuje zprávy. Nejprve je přesuňte nebo odstraňte.",
-      "error_role": "Roli složky se nepodařilo aktualizovat"
+      "error_role": "Roli složky se nepodařilo aktualizovat",
+      "hide_unsubscribed": {
+        "label": "Skrýt neodebírané složky",
+        "description": "Složky, jejichž odběr zrušíte tady nebo v jiné aplikaci, například Thunderbirdu, zmizí z postranního panelu. Jejich pošta zůstane na serveru."
+      },
+      "show_folder": "Zobrazit v postranním panelu",
+      "hide_folder": "Skrýt z postranního panelu",
+      "show_folder_named": "Zobrazit {name} v postranním panelu",
+      "hide_folder_named": "Skrýt {name} z postranního panelu",
+      "error_subscription": "Složku se nepodařilo zobrazit ani skrýt."
     },
     "advanced": {
       "debug_mode": {
@@ -2804,7 +2957,9 @@
       },
       "settings_sync": {
         "label": "Synchronizace nastavení",
-        "description": "Synchronizovat nastavení mezi prohlížeči a zařízeními"
+        "description": "Synchronizovat nastavení mezi prohlížeči a zařízeními",
+        "replaced": "{count, plural, one {# nastavení v tomto prohlížeči se nyní řídí} few {# nastavení v tomto prohlížeči se nyní řídí} other {# nastavení v tomto prohlížeči se nyní řídí}} vaším účtem.",
+        "keep_mine": "Použít nastavení tohoto prohlížeče"
       },
       "sender_favicons": {
         "label": "Favikony odesílatelů",
@@ -2989,16 +3144,12 @@
       "loading": "Načítání filtrů...",
       "not_supported": "Váš poštovní server nepodporuje e-mailové filtry.",
       "rule_name": "Název pravidla",
-      "rule_name_placeholder": "např. Třídit newslettery",
       "match_all": "Splňuje všechny podmínky",
       "match_any": "Splňuje kteroukoli podmínku",
       "conditions": "Podmínky",
       "add_condition": "Přidat podmínku",
       "actions": "Akce",
-      "add_action": "Přidat akci",
       "remove_condition": "Odebrat podmínku",
-      "remove_action": "Odebrat akci",
-      "stop_processing": "Další pravidla nepoužívat",
       "include_spam": "Přesouvat i zprávy označené jako spam",
       "attachment_type_placeholder": "např. pdf, doc, jpg",
       "value_placeholder_multi": "Hodnota (více oddělených čárkami)",
@@ -3008,6 +3159,7 @@
         "from": "Od",
         "to": "Komu",
         "cc": "Kopie",
+        "delivered_to": "Doručeno na",
         "subject": "Předmět",
         "header": "Vlastní hlavička",
         "size": "Velikost",
@@ -3057,7 +3209,6 @@
       "condition_value": "Hodnota podmínky",
       "header_placeholder": "např. X-Mailing-List",
       "size_bytes": "Velikost v bajtech",
-      "size_placeholder": "např. 1000000",
       "system_managed": "Pravidlo spravováno systémem",
       "opaque_warning": "Tento skript byl upraven mimo vizuálního průvodce. Je k dispozici pouze přímá úprava Sieve.",
       "open_sieve_editor": "Otevřít textový editor Sieve",
@@ -3080,7 +3231,6 @@
       "reset_warning": "Tímto zahodíte aktuální skript a začnete znovu.",
       "reset_title": "Obnovit vizuální editor?",
       "confirm_reset": "Resetovat",
-      "validation_empty_name": "Název pravidla je vyžadován",
       "validation_empty_conditions": "Je vyžadována alespoň jedna podmínka s hodnotou",
       "validation_empty_actions": "Je vyžadována alespoň jedna akce",
       "validation_action_folder": "Vyberte složku pro tuto akci",
@@ -3114,6 +3264,8 @@
       },
       "origin_external": "Externí",
       "managed_by_tooltip": "Spravováno aplikací {source}. Úpravy provádějte v příslušné aplikaci nebo použijte editor zdrojového kódu Sieve.",
+      "server_rules": "Pravidla serveru",
+      "server_rules_description": "Přidal je váš poskytovatel pošty. Běží před vašimi filtry a tady je změnit nelze.",
       "quick_rule_names": {
         "move_sender": "Přesunout od {sender} do {folder}",
         "move_domain": "Přesunout od @{domain} do {folder}",
@@ -3131,8 +3283,6 @@
       "suggest_cc": "Kopie {address}",
       "suggest_list": "List-Id",
       "suggest_domain": "@{domain}",
-      "apply_existing": "Použít i na zprávy, které už v této složce jsou",
-      "apply_existing_unsupported": "Na existující zprávy lze použít jen pravidla, která kontrolují odesílatele, příjemce, předmět nebo hlavičky a která přesouvají, kopírují, označují jako přečtené, hvězdičkou nebo štítkem.",
       "period_title": "Časové období",
       "period_start": "Datum zahájení",
       "period_end": "Datum ukončení",
@@ -3141,13 +3291,46 @@
       "period_hint": "Platí pro zprávy, které přijdou v tomto období. Prázdné pole ponechá daný konec otevřený.",
       "validation_period_empty": "Zadejte datum zahájení nebo ukončení období",
       "validation_period_invalid": "Zadejte pro období platné datum včetně času, nebo pole nechte prázdné",
-      "apply_existing_period": "Pravidlo s obdobím působí jen na zprávy, které v něm přijdou, a proto ho nelze použít na existující zprávy.",
-      "apply_existing_in": "Použít i na zprávy, které už jsou ve složce {folder}",
-      "apply_existing_count": "{count, plural, one {Použít i na # zprávu, která už je ve složce {folder}} few {Použít i na # zprávy, které už jsou ve složce {folder}} many {Použít i na # zprávy, které už jsou ve složce {folder}} other {Použít i na # zpráv, které už jsou ve složce {folder}}}",
-      "apply_existing_none": "Tomuto pravidlu zatím neodpovídá žádná zpráva ve složce {folder}.",
       "period_status_scheduled": "naplánováno",
       "period_status_active": "aktivní",
-      "period_status_expired": "vypršelo"
+      "period_status_expired": "vypršelo",
+      "editor": {
+        "if": "Pokud platí",
+        "match_all": "každá",
+        "match_any": "kterákoli",
+        "of_conditions": "z těchto podmínek",
+        "match_type": "Které podmínky musí platit",
+        "condition_number": "Podmínka {number}",
+        "comparison": "Porovnání",
+        "size_unit": "Jednotka",
+        "has_attachment": "Má přílohu",
+        "attachment_type": "Příloha typu",
+        "size_units": {
+          "bytes": "bajtů",
+          "kb": "kB",
+          "mb": "MB"
+        },
+        "continue_rules": "Pokračovat dalšími pravidly",
+        "skip_rule": "Přeskočit toto pravidlo",
+        "matching": "{count, plural, =0 {Žádná zpráva neodpovídá} one {Odpovídá # zpráva} few {Odpovídají # zprávy} many {Odpovídá # zprávy} other {Odpovídá # zpráv}}",
+        "matching_partial": "{count, plural, =0 {Žádná nedávná zpráva neodpovídá} other {Odpovídá #+ zpráv}}",
+        "checking": "Hledá se odpovídající pošta…",
+        "tags": "Štítky",
+        "attachment_type_invalid": "Zadejte příponu souboru, například pdf",
+        "action_conflict": "Zahodit a Odmítnout nejde kombinovat s Přesunout, Kopírovat ani Ponechat, ani spolu navzájem",
+        "apply_to": "Použít na",
+        "apply_new": "Jen novou poštu",
+        "apply_folder": "Novou poštu a {folder}",
+        "apply_folder_count": "Novou poštu a {folder} ({count})",
+        "apply_all": "Novou i veškerou poštu",
+        "apply_all_count": "Novou i veškerou poštu ({count})",
+        "applying": "Používá se „{name}“…",
+        "trash_title": "Přesunout existující poštu do koše?",
+        "trash_confirm": "{count, plural, one {Tím se přesune # existující zpráva do koše.} few {Tím se přesunou # existující zprávy do koše.} many {Tím se přesune # existující zprávy do koše.} other {Tím se přesune # existujících zpráv do koše.}}",
+        "trash_confirm_partial": "{count, plural, =0 {Tím se přesune do koše každá existující zpráva, které pravidlo odpovídá.} other {Tím se přesune #+ existujících zpráv do koše.}}",
+        "trash_button": "Uložit a přesunout do koše",
+        "delivered_to_new_only": "Toto pravidlo platí jen pro novou poštu. Doručená pošta si adresu, na kterou byla doručena, neuchovává."
+      }
     },
     "templates": {
       "title": "E-mailové šablony",
@@ -3383,8 +3566,9 @@
       },
       "reading_width": {
         "label": "Šířka čtení",
-        "description": "Omezí řádky ve zprávách na zhruba 80 znaků, aby oči nemusely tolik cestovat.",
+        "description": "Nenechá zprávy roztáhnout se přes širokou obrazovku, aby oči nemusely tolik cestovat.",
         "full": "Plná šířka",
+        "centered": "Na střed",
         "comfortable": "Zhruba 80 znaků"
       },
       "reading_mask": {
@@ -3598,6 +3782,7 @@
       "text_size": "velikost písma větší text zoom zvětšit",
       "vacation": "automatická odpověď mimo kancelář nepřítomnost dovolená autoreply",
       "two_factor": "2FA dvoufázové dvoufaktorové MFA OTP autentikátor jednorázový kód",
+      "dsn": "DSN oznámení o stavu doručení zpráva o doručení potvrzení o doručení",
       "encryption": "S/MIME smime PGP OpenPGP šifrování certifikát",
       "password": "heslo změnit heslo nové heslo",
       "offline": "offline bez připojení bez internetu stáhnout úložiště synchronizace",
@@ -3952,15 +4137,19 @@
     "move_to_dialog": "Přesunout do…",
     "go_to_folder": "Přejít do {folder}",
     "copy_to_account": "Kopírovat do účtu",
+    "copy_to": "Kopírovat do",
     "remove_from_folder": "Odebrat z této složky",
     "archive": "Archivovat",
     "delete": "Odstranit",
+    "delete_conversation": "Odstranit konverzaci",
+    "delete_conversation_forever": "Smazat konverzaci natrvalo",
     "mark_as_spam": "Nahlásit spam",
     "not_spam": "Není spam",
     "tag": "Štítek",
     "items_selected": "{count} vybraných zpráv",
     "forward_as_attachments": "Přeposlat jako přílohy",
     "edit_draft": "Upravit koncept",
+    "edit_as_new": "Upravit jako novou",
     "cancel_scheduled_send": "Zrušit odeslání",
     "reschedule_send": "Přeplánovat",
     "cancel_and_edit": "Zrušit a upravit",
@@ -3975,6 +4164,9 @@
       "block": "{count, plural, one {Blokovat odesílatele} few {Blokovat # odesílatele} many {Blokovat # odesílatele} other {Blokovat # odesílatelů}}",
       "no_junk": "Tento účet nemá složku nevyžádané pošty",
       "create": "Vytvořit pravidlo…",
+      "add_sender_to_rule": "Přidat do pravidla: {sender}",
+      "sender_already_present": "Už je v tomto pravidle",
+      "no_rule_fits": "Žádné pravidlo, kam přidat",
       "manage": "Spravovat pravidla",
       "senders_count": "{count, plural, one {# odesílatele} few {# odesílatelů} many {# odesílatele} other {# odesílatelů}}",
       "cross_account": "Vyberte zprávy z jednoho účtu",
@@ -3983,9 +4175,41 @@
       "load_failed": "Pravidla se nepodařilo načíst",
       "none": "Zatím žádná pravidla",
       "new_mail_only": "Pouze pro nové zprávy",
+      "cannot_run": "Na existující zprávy lze použít jen pravidla, která přesouvají, kopírují, označují jako přečtené, hvězdičkou nebo štítkem nebo zahazují, a jen pokud nekontrolují tělo zprávy, „Doručeno na“ ani regulární výraz.",
       "running": "Spouštění „{name}“ ve složce {folder}…"
     },
     "find_emails_from": "Najít e-maily od {name}"
+  },
+  "team_assign": {
+    "dialog_title": "Přiřadit",
+    "search_label": "Jméno nebo adresa",
+    "you": "Vy",
+    "people": "Lidé",
+    "no_one_found": "Nikdo nebyl nalezen.",
+    "cancel": "Zrušit",
+    "chip_me": "Já",
+    "chip_assigned": "Přiřazeno",
+    "chip_more": "{name} +{count}",
+    "assigned_to": "Přiřazeno: {name}",
+    "assigned_to_you": "Přiřazeno vám",
+    "assigned_unknown": "Přiřazeno členovi týmu",
+    "done": "Hotovo",
+    "marked_done": "Označeno jako hotové",
+    "no_longer_assigned": "Již nepřiřazeno",
+    "reopened": "Znovu otevřeno",
+    "change_failed": "Zprávu se nepodařilo změnit. Zkuste to znovu.",
+    "assign_to_me": "Přiřadit mně",
+    "assign_to": "Přiřadit…",
+    "unassign": "Zrušit přiřazení",
+    "mark_done": "Označit jako hotové",
+    "reopen": "Znovu otevřít",
+    "unassign_me": "Zrušit mé přiřazení",
+    "save": "Uložit",
+    "assignees_changed": "Přiřazení změněno",
+    "unassigned_person": "{name} už není přiřazen(a)",
+    "add_assignee": "Přiřadit",
+    "remove_assignee": "Zrušit přiřazení: {name}",
+    "assignees_label": "Přiřazeno"
   },
   "menuMove": {
     "filter_placeholder": "Najít složku",
@@ -4010,6 +4234,8 @@
     "hide_shared_account": "Skrýt z postranního panelu",
     "move_shared_account_up": "Posunout nahoru",
     "move_shared_account_down": "Posunout dolů",
+    "add_to_favorites": "Přidat do oblíbených",
+    "remove_from_favorites": "Odebrat z oblíbených",
     "mute_notifications": "Ztlumit oznámení",
     "unmute_notifications": "Zapnout oznámení",
     "mute_account_notifications": "Ztlumit oznámení tohoto účtu",
@@ -4019,6 +4245,8 @@
     "mark_all_confirm_message": "Označit všechny nepřečtené zprávy ve vašem osobním účtu jako přečtené?",
     "empty_all_confirm_title": "Vyprázdnit koš pro všechny účty",
     "empty_all_confirm_message": "Trvale smazat {count, plural, one {zprávu} few {všechny # zprávy} many {všech # zprávy} other {všech # zpráv}} v koši všech vašich účtů? Nelze to vrátit zpět.",
+    "empty_all_confirm_shared": "Týká se to i sdílených účtů {accounts}.",
+    "empty_all_confirm_kept": "Koš účtu {accounts} zůstane, jak je, protože v něm nemůžete mazat.",
     "toast_emptied_all": "Koš byl vyprázdněn ve všech účtech",
     "toast_error_empty_all_partial": "Koš byl vyprázdněn, ale u některých účtů se to nezdařilo",
     "toast_error_empty_all": "Vyprázdnění koše se nezdařilo",
@@ -4047,7 +4275,8 @@
     "toast_error_delete_has_email": "Složka není prázdná. Nejprve ji vyprázdněte.",
     "delete_with_contents_title": "Složka není prázdná",
     "delete_with_contents_message": "Složka „{name}“ stále obsahuje {count, plural, one {1 zprávu} few {# zprávy} other {# zpráv}}. Smazat složku i všechny její zprávy? Tuto akci nelze vrátit.",
-    "delete_with_contents_confirm": "Smazat složku i zprávy"
+    "delete_with_contents_confirm": "Smazat složku i zprávy",
+    "hide_folder": "Skrýt z postranního panelu"
   },
   "mail_p2_folders": {
     "all_folders": "Všechny složky",
@@ -4055,6 +4284,12 @@
     "empty_spam": "Vyprázdnit spam",
     "empty_trash_confirm": "Trvale smazat {count, plural, one {zprávu} few {všechny # zprávy} many {všech # zprávy} other {všech # zpráv}} v koši? Nelze to vrátit zpět.",
     "empty_spam_confirm": "Trvale smazat {count, plural, one {zprávu} few {všechny # zprávy} many {všech # zprávy} other {všech # zpráv}} ve spamu? Nelze to vrátit zpět.",
+    "empty_folder": "Vyprázdnit složku…",
+    "empty_folder_title": "Vyprázdnit {folder}?",
+    "empty_folder_confirm_trash": "Přesunout {count, plural, one {zprávu} few {všechny # zprávy} many {všech # zprávy} other {všech # zpráv}} ze složky {folder} do koše?",
+    "empty_folder_confirm_delete": "Trvale smazat {count, plural, one {zprávu} few {všechny # zprávy} many {všech # zprávy} other {všech # zpráv}} ve složce {folder}? Nelze to vrátit zpět.",
+    "empty_folder_move": "Přesunout do koše",
+    "empty_folder_delete": "Trvale smazat",
     "title_all_accounts": "{name} ({count}, {total} ve všech účtech)",
     "title_all_accounts_only": "{name} ({total} ve všech účtech)"
   },
@@ -4144,7 +4379,7 @@
     "return_to_list_follows_layout": "Dokud to nezměníte, řídí se to rozvržením: vypnuto, když jsou seznam a zpráva vedle sebe, jinak zapnuto."
   },
   "mail_p3_conv": {
-    "sidebar_account_switcher_description": "Zobrazí přepínač účtů nad složkami a pod ním tlačítko Napsat. Po vypnutí bude na jeho místě tlačítko Napsat."
+    "sidebar_account_switcher_description": "Zobrazí přepínač účtů nad složkami. Po vypnutí přepínáte účty avatarem v navigačním panelu."
   },
   "mail_p2_conv": {
     "show_message": "Zobrazit zprávu",
@@ -4289,6 +4524,10 @@
     "warning_attachment": "Zmiňuje „{keyword}“, ale není připojen žádný soubor",
     "warning_placeholders": "Zástupný text, který příjemci uvidí:",
     "warning_proofreading": "Nevyřešené pravopisné či gramatické chyby: {count}",
+    "warning_account": "Odpověď z účtu {sending}, ale zpráva přišla na účet {received}",
+    "account_warning_title": "Odpovědět z jiného účtu?",
+    "account_warning_message": "Tato zpráva přišla na účet {received}. Odpověď se odešle z účtu {sending}.",
+    "account_warning_back": "Změnit odesílatele",
     "empty_text_title": "Odeslat bez textu?",
     "empty_text_message": "Tato zpráva nemá text ani přílohu. Přesto ji odeslat?",
     "scheduled_for": "Naplánováno na {when}",
@@ -4375,7 +4614,11 @@
         "resource": "Prostředek",
         "location": "Místo",
         "other": "Jiné"
-      }
+      },
+      "filter_label": "Zobrazit",
+      "filter_all": "Vše",
+      "filter_people": "Lidé",
+      "filter_groups": "Skupiny"
     },
     "title": "Kontakty",
     "disabled_title": "Kontakty vypnul správce",
@@ -4463,6 +4706,7 @@
       "languages": "Jazyky",
       "categories": "Kategorie",
       "related_contacts": "Související kontakty",
+      "groups": "Skupiny",
       "crypto_keys": "Kryptografické klíče",
       "cert_issuer": "Vystavitel",
       "cert_expires": "Vyprší",
@@ -4513,6 +4757,8 @@
       "role_label": "Role",
       "language_label": "Jazyk",
       "related_default_label": "Vztahy",
+      "related_unknown": "Neznámý kontakt",
+      "related_remove": "Odebrat ze souvisejících kontaktů",
       "more_actions": "Další akce",
       "age_years": "{count, plural, one {1 rok} few {# roky} other {# let}}",
       "years_since": "{count, plural, one {1 rok} few {# roky} other {# let}}"
@@ -4558,6 +4804,9 @@
       "phone_pager": "Pager",
       "phone_video": "Video",
       "phone_text": "SMS",
+      "phone_custom": "Vlastní…",
+      "phone_custom_label": "Vlastní typ",
+      "phone_custom_placeholder": "např. Auto",
       "organization": "Organizace",
       "organization_placeholder": "Název společnosti",
       "department": "Oddělení",
@@ -4890,9 +5139,31 @@
       "end_time": "Čas ukončení",
       "all_day_event": "Celodenní událost",
       "calendar_select": "Kalendář",
+      "show_as": "Zobrazit jako",
+      "show_as_busy": "Zaneprázdněn",
+      "show_as_free": "Volno",
+      "shown_free": "Zobrazeno jako volno",
+      "visibility": "Viditelnost",
+      "visibility_public": "Veřejné",
+      "visibility_private": "Soukromé",
+      "visibility_secret": "Skryté",
+      "visibility_hint_public": "Lidé, se kterými kalendář sdílíte, vidí podrobnosti.",
+      "visibility_hint_private": "Lidé, se kterými kalendář sdílíte, vidí jen čas.",
+      "visibility_hint_secret": "Lidé, se kterými kalendář sdílíte, událost nevidí a čas zůstane volný.",
+      "visibility_series": "Platí pro všechny výskyty.",
+      "status": "Stav",
+      "status_confirmed": "Potvrzeno",
+      "status_tentative": "Nezávazně",
+      "status_cancelled": "Zrušeno",
+      "color_calendar": "Použít barvu kalendáře",
+      "overlap": "Překrývá se s {title} ({details})",
+      "overlap_plain": "Překrývá se s {title}",
+      "overlap_more": "A další: {count}",
       "save": "Uložit",
       "cancel": "Zrušit",
-      "color": "Barva"
+      "color": "Barva",
+      "expand": "Zvětšit",
+      "restore_size": "Obnovit velikost"
     },
     "participants": {
       "availability": {
@@ -4931,7 +5202,9 @@
       "you_attendee": "Jste účastníkem",
       "no_participants": "Žádní účastníci",
       "limit_warning": "Více než {max, plural, one {# účastník} few {# účastníci} many {# účastníka} other {# účastníků}} včetně organizátora: server může uložení této události odmítnout. Správce může limit zvýšit.",
-      "count": "{count, plural, one {1 účastník} few {# účastníci} other {# účastníků}}"
+      "count": "{count, plural, one {1 účastník} few {# účastníci} other {# účastníků}}",
+      "optional": "Nepovinný",
+      "optional_role": "nepovinný"
     },
     "recurrence": {
       "title": "Opakování",
@@ -5009,6 +5282,16 @@
       "subscription_title": "Zrušit odběr kalendáře?",
       "confirm": "Odstranit"
     },
+    "attachments": {
+      "title": "Přílohy",
+      "add": "Přidat soubor",
+      "remove": "Odebrat {name}",
+      "download": "Stáhnout {name}",
+      "unnamed": "Příloha",
+      "download_failed": "Přílohu se nepodařilo stáhnout.",
+      "upload_failed": "Soubor se nepodařilo nahrát. Událost nebyla uložena.",
+      "too_large": "„{name}“ je větší, než server povoluje ({max} na soubor)"
+    },
     "alerts": {
       "title": "Připomenutí",
       "none": "Žádné připomenutí",
@@ -5046,6 +5329,10 @@
       "working_days": "Pracovní dny",
       "title": "Nastavení kalendáře",
       "default_view": "Kalendář se otevře v",
+      "default_event_length": "Výchozí délka událostí",
+      "default_event_length_desc": "Jak dlouho trvá nová událost, když kliknete na čas v kalendáři nebo ji vytvoříte.",
+      "event_length_minutes": "{minutes} minut",
+      "event_length_hours": "{hours, plural, one {# hodina} few {# hodiny} many {# hodiny} other {# hodin}}",
       "week_starts_on": "Týden začíná v",
       "time_format": "Formát času",
       "default_calendar": "Výchozí kalendář",
@@ -5075,6 +5362,8 @@
       "enable_tasks_desc": "Zobrazovat zobrazení úkolů v kalendáři pro správu úkolů",
       "show_tasks_on_calendar": "Zobrazit úkoly v kalendáři",
       "show_tasks_on_calendar_desc": "Zobrazovat úkoly v měsíčním, týdenním a denním zobrazení kalendáře",
+      "show_tasks_app": "Úkoly jako samostatná aplikace",
+      "show_tasks_app_desc": "Úkoly mají vlastní ikonu na liště aplikací místo zobrazení v kalendáři",
       "hover_preview": "Náhled události po přejetí",
       "hover_preview_desc": "Zobrazovat vyskakovací okno s podrobnostmi při najetí myší na události v kalendáři",
       "hover_preview_instant": "Okamžitě",
@@ -5193,6 +5482,15 @@
       "title": "Správa kalendáře",
       "description": "Vytvářejte, přejmenovávejte a přizpůsobujte si své kalendáře. Klikněte pravým tlačítkem na kalendář v postranním panelu pro rychlou změnu jeho barvy.",
       "description_touch": "Vytvářejte, přejmenovávejte a přizpůsobujte si své kalendáře.",
+      "hide_unsubscribed": {
+        "label": "Skrýt sdílené kalendáře, které neodebíráte",
+        "description": "Kalendáře, které s vámi sdílejí ostatní, se v Kalendáři zobrazí, jakmile je v seznamu níže začnete odebírat."
+      },
+      "subscribe": "Odebírat",
+      "unsubscribe": "Zrušit odběr",
+      "subscribe_named": "Odebírat {name}",
+      "unsubscribe_named": "Zrušit odběr {name}",
+      "error_subscription": "Odběr se nepodařilo změnit",
       "name": "Název",
       "name_placeholder": "Název kalendáře",
       "color": "Barva",
@@ -5317,6 +5615,8 @@
       "cancel": "Zrušit",
       "save": "Uložit",
       "quick_add_placeholder": "Přidat úkol...",
+      "add_subtask": "Přidat podúkol…",
+      "subtask_of": "Podúkol úkolu {title}",
       "due_today": "Dnes",
       "due_tomorrow": "Zítra",
       "overdue": "Po termínu"
@@ -5385,7 +5685,13 @@
       "results": "{count, plural, one {Nalezena # událost} few {Nalezeny # události} many {Nalezeno # události} other {Nalezeno # událostí}}"
     },
     "mini_has_events": "má události",
-    "mini_week_number": "Týden {week}"
+    "mini_week_number": "Týden {week}",
+    "move_confirm_organizer_title": "Přesunout „{title}“ na {when}?",
+    "move_confirm_organizer_message": "Účastníci dostanou aktualizaci a budou požádáni, aby nový čas přijali.",
+    "move_confirm_organizer_confirm": "Přesunout a oznámit",
+    "move_confirm_attendee_title": "Přesunout „{title}“ jen ve vašem kalendáři?",
+    "move_confirm_attendee_message": "Nejste organizátor. Pro organizátora a ostatní účastníky schůzka zůstane v původním čase a příští aktualizace od organizátora vaši změnu přepíše.",
+    "move_confirm_attendee_confirm": "Přesunout mou kopii"
   },
   "ux_pim_calendar": {
     "task_lists": "Seznamy úkolů",
@@ -5412,7 +5718,12 @@
     "task_list_not_in_calendar": "{name} (seznam úkolů, v kalendáři se nezobrazuje)",
     "copy_to_account": "Kopírovat do {address}",
     "copied_to_account": "Zkopírováno do {address}",
-    "delete_original": "Smazat originál"
+    "delete_original": "Smazat originál",
+    "copy_to_calendar": "Kopírovat do kalendáře…",
+    "copy_to_calendar_title": "Kopírovat do kalendáře",
+    "copy_to_calendar_hint": "Kopie je vaše vlastní událost. Změny originálu ji nezmění.",
+    "copy_button": "Kopírovat",
+    "copied_to_calendar": "Zkopírováno do {calendar}"
   },
   "calendar_offline": {
     "split_needs_server": "Tato změna vyžaduje připojení k serveru. Prozatím změňte jen tuto událost, nebo to zkuste znovu po obnovení připojení."
@@ -5446,6 +5757,19 @@
     "week_all_days": "Zobrazit celý týden",
     "week_days_short": "{count, plural, one {# den} few {# dny} many {# dne} other {# dní}}",
     "print": "Tisk…"
+  },
+  "saved_searches": {
+    "title": "Uložená hledání",
+    "save": "Uložit hledání",
+    "update": "Aktualizovat uložené hledání",
+    "name": "Název hledání",
+    "rename": "Přejmenovat uložené hledání",
+    "rename_item": "Přejmenovat…",
+    "delete": "Smazat uložené hledání",
+    "confirm_delete": "Smazat uložené hledání „{name}“?",
+    "actions": "Akce pro {name}",
+    "plugin_filter": "Chcete-li toto hledání uložit, odeberte filtr doplňku.",
+    "account_scope": "Chcete-li uložit hledání, otevřete složku v aktivním poštovním účtu."
   },
   "advanced_search": {
     "title": "Pokročilé hledání",
@@ -5492,6 +5816,7 @@
     "search": "Hledat",
     "not_starred": "Bez hvězdičky",
     "no_attachment": "Bez příloh",
+    "no_tags": "Bez štítků",
     "any_time": "Kdykoli",
     "past_week": "Poslední týden",
     "past_month": "Poslední měsíc",
@@ -5614,6 +5939,11 @@
     "zipping": "Připravuje se {name}",
     "download_canceled": "Stahování zrušeno",
     "zip_error": "{name} se nepodařilo stáhnout",
+    "download_to_folder": "Stáhnout do složky…",
+    "downloading_to_folder": "Stahování do složky {folder}",
+    "downloaded_to_folder": "{count, plural, one {Uložen # soubor do složky {folder}.} few {Uloženy # soubory do složky {folder}.} many {Uloženo # souboru do složky {folder}.} other {Uloženo # souborů do složky {folder}.}}",
+    "downloaded_to_folder_partial": "Uloženo {saved} z {total} souborů do složky {folder}.",
+    "download_to_folder_failed": "Soubory se nepodařilo uložit do složky {folder}.",
     "not_available": "Úložiště souborů není na tomto serveru k dispozici",
     "cancel": "Zrušit",
     "create": "Vytvořit",
@@ -6118,7 +6448,33 @@
     "answer_for": "Odpovědět za: {name}",
     "no_write": "Vidíte pozvánky uživatele {name}, ale nemůžete za něj odpovídat. Požádejte o přístup k úpravám.",
     "also_invited": "Jste pozváni také a tento server nerozliší vaši odpověď od odpovědi uživatele {name}. Na tuto musí odpovědět {name}.",
-    "answered_by": "Odpověděl(a): {who}"
+    "answered_by": "Odpověděl(a): {who}",
+    "organizer_owner": "{name} (odesláno vámi)",
+    "organizer_me": "Vy"
+  },
+  "calendar_forward": {
+    "menu": "Přeposlat…",
+    "heading": "Přeposlaná pozvánka",
+    "when": "Kdy: {value}",
+    "where": "Kde: {value}",
+    "organizer": "Organizátor: {value}",
+    "failed": "Pozvánku se nepodařilo přeposlat.",
+    "add_replier": "Přidat {name} na schůzku",
+    "not_invited": "{name} na tuto schůzku není pozván. Někdo mu pozvánku přeposlal.",
+    "added": "Přidáno na schůzku"
+  },
+  "calendar_invitations": {
+    "title": "Pozvánky",
+    "from": "Od {name}"
+  },
+  "event_from_mail": {
+    "menu": "Vytvořit událost…",
+    "link_line": "E-mail: {link}"
+  },
+  "save_as_template": {
+    "read_failed": "Zprávu se nepodařilo přečíst. Zkuste to znovu.",
+    "images_dropped": "{count, plural, one {Jeden obrázek se nepodařilo načíst a byl vynechán.} few {# obrázky se nepodařilo načíst a byly vynechány.} other {# obrázků se nepodařilo načíst a byly vynechány.}}",
+    "too_large_to_sync": "Tato šablona je větší než 8 KB, které server ukládá na jednu šablonu, takže zůstane jen v tomto prohlížeči."
   },
   "free_busy_share": {
     "button": "Sdílet můj volný čas se skupinou {group}",
@@ -6229,7 +6585,25 @@
     "unknown_note": "Bulwark vidí obsazené časy jen v kalendářích, které s vámi někdo sdílí. U těchto lidí nerozliší volno od nesdíleného kalendáře.",
     "directory_off": "Bulwark na tomto serveru nemůže vyhledávat lidi. Správce může ve Stalwartu zapnout dotazy do adresáře.",
     "not_looked_up": "Adresu nelze vyhledat",
-    "found": "Nalezené volné časy: {count}"
+    "found": "Nalezené volné časy: {count}",
+    "optional_ignored": "Obsazené časy nepovinných účastníků se nepočítají."
+  },
+  "scheduling_assistant": {
+    "open": "Dostupnost…",
+    "title": "Dostupnost",
+    "description": "Klikněte do mřížky nebo událost přetáhněte, abyste ji přesunuli. Přetažením konce změníte délku.",
+    "previous_day": "Předchozí den",
+    "next_day": "Další den",
+    "you": "Vy",
+    "everyone": "Všichni účastníci",
+    "optional": "Volitelný",
+    "event": "Událost: {time}",
+    "keyboard_hint": "Šipky posouvají událost o 15 minut. S klávesou Shift mění její délku.",
+    "use_time": "Použít tento čas",
+    "loading": "Načítání obsazených časů…",
+    "outside_hours": "Mimo pracovní dobu",
+    "everyone_free": "Všichni volní",
+    "not_checked": "Neznámé"
   },
   "share_notifications": {
     "someone": "Někdo",
@@ -6353,7 +6727,14 @@
       "calendar": "Kalendář",
       "addressBook": "Adresář",
       "file": "Soubor"
-    }
+    },
+    "shared_items": "Co sdílíte",
+    "stop_sharing": "Přestat sdílet {item} s {name}",
+    "stop_sharing_title": "Přestat sdílet {item} s {name}?",
+    "stop_sharing_message": "{name} ztratí přístup k {item}. Vše ostatní, co s nimi sdílíte, zůstane.",
+    "stop_sharing_confirm": "Přestat sdílet",
+    "stopped_sharing": "{name} už nemá přístup k {item}",
+    "stop_sharing_failed": "Sdílení {item} se nepodařilo zrušit"
   },
   "quote_header": {
     "reply_line": "Dne {date} napsal(a) {from}:",
@@ -6641,6 +7022,10 @@
     "malformed_title": "Tento odkaz není úplně v pořádku",
     "malformed_body": "Žádá o {label}, ale jeho parametr {param} chybí nebo je neplatný. Nic nebylo otevřeno.",
     "open_app": "Otevřít {name}"
+  },
+  "link_gate": {
+    "checking": "Kontroluje se odkaz…",
+    "not_opened": "Tento odkaz nebyl otevřen. Tuto kartu můžete zavřít."
   },
   "plugins": {
     "oauth_callback": {
@@ -6981,6 +7366,10 @@
         "title": "Přeposílat vaši poštu",
         "body": "Přeposílá zprávy z vašeho účtu i s přílohami, aniž by otevřel editor. Před prvním přeposláním na každou adresu se vás zeptá."
       },
+      "ui_notices": {
+        "title": "Zobrazovat upozornění",
+        "body": "Zobrazit vlastní malý panel dole na obrazovce, kde se objevují zprávy aplikace, například při příchozím hovoru. Neblokuje stránku, můžete dál psát a můžete ho zavřít. Každé upozornění uvádí název pluginu."
+      },
       "ui_notifications": {
         "title": "Zobrazovat oznámení",
         "body": "Zobrazuje oznámení ve vašem zařízení, nebo v aplikaci, pokud jste je nepovolili. Každé uvádí název pluginu. Plugin také vidí upozornění, která vám aplikace zobrazuje."
@@ -7036,6 +7425,20 @@
       "intro_password": "{name} chce používat váš účet {label}. {appName} uchovává heslo na svém serveru a posílá ho jen na {host}. Plugin ho nikdy nevidí.",
       "intro_password_any": "{name} chce používat váš účet {label}. {appName} uchovává heslo na svém serveru a posílá ho jen na server, který zde zadáte. Plugin ho nikdy nevidí.",
       "intro_signin": "{name} se chce přihlásit k vašemu účtu {label}. Zadejte zde server a pak se přihlaste na jeho vlastní stránce. {appName} uchovává získaný přístup na svém serveru; plugin ho nikdy nevidí.",
+      "intro_app_password": "{name} chce používat váš účet {account}. {appName} pro to vytvoří na vašem poštovním serveru heslo aplikace „{description}“ a uchová ho na svém vlastním serveru; plugin ho nikdy neuvidí. Kdykoli ho můžete smazat v Nastavení → Zabezpečení.",
+      "rights_heading": "Heslo aplikace může pouze:",
+      "right_mail_read": "číst vaši poštu",
+      "right_mail_change": "číst a měnit vaši poštu",
+      "right_filters": "nastavovat poštovní filtry, které mohou přeposílat vaši poštu",
+      "right_send": "odesílat poštu vaším jménem",
+      "right_calendars_read": "číst vaše kalendáře",
+      "right_calendars_change": "číst a měnit vaše kalendáře",
+      "right_contacts_read": "číst vaše kontakty",
+      "right_contacts_change": "číst a měnit vaše kontakty",
+      "right_files_read": "číst vaše soubory",
+      "right_files_change": "číst a měnit vaše soubory",
+      "right_directory": "vyhledávat lidi a jejich volný čas",
+      "right_other": "dále: {names}",
       "server": "Adresa serveru",
       "server_hint": "cloud.example.com",
       "username": "Uživatelské jméno",
@@ -7118,6 +7521,12 @@
     "message_list": "Seznam zpráv",
     "reading_pane": "Podokno čtení",
     "name_unread": "{name}, Nepřečteno: {count}",
+    "name_count": "{name}, {count}",
+    "app_signed_out": "Odhlášeno z {name}",
+    "app_offline": "Žádné spojení s {name}",
+    "app_unknown": "Počet z {name} neznámý",
+    "app_silent": "Žádná odpověď od {name}",
+    "app_sign_in": "Přihlásit se na nové kartě",
     "expand_folder": "Rozbalit {name}",
     "collapse_folder": "Sbalit {name}",
     "resize_sidebar": "Změnit velikost postranního panelu",
@@ -7181,6 +7590,7 @@
     "close": "Zavřít",
     "unread": "Nepřečtené",
     "unread_count": "Nepřečtené: {count}",
+    "dismiss": "Skrýt",
     "level_error": "Chyba",
     "level_warning": "Upozornění"
   },
@@ -7312,6 +7722,10 @@
     "action_mark_read": "Označit jako přečtené",
     "action_reply": "Odpovědět",
     "reply_placeholder": "Napište odpověď"
+  },
+  "team_push": {
+    "mentioned_you": "Zmínka od {name} v „{subject}“",
+    "mentioned_hidden": "Někdo vás zmínil v týmové schránce"
   },
   "structured_mail_calendar": {
     "add_to_calendar": "Přidat do kalendáře",
@@ -7699,14 +8113,20 @@
       "added": "Adresa přidána.",
       "saved": "Adresa uložena.",
       "deleted": "Adresa smazána.",
-      "delete_title": "Smazat tuto adresu?"
+      "delete_title": "Smazat tuto adresu?",
+      "offer_new_mail": "Nabízet pro nové e-maily. Vypnuto: jen pro odpovědi na poštu poslanou na tuto adresu.",
+      "offer_new_mail_named": "Nabízet {address} pro nové e-maily"
     },
     "signatures": {
       "title": "Podpisy",
-      "description": "Přidá se na konec zpráv, které píšete. Každá adresa má svůj vlastní.",
+      "description": "Přidá se na konec zpráv, které píšete. Každá adresa má svůj vlastní, nebo používá podpis jiné adresy.",
       "saved": "Podpis uložen.",
       "error": "Podpis se nepodařilo uložit. Zkuste to znovu.",
-      "no_addresses": "Zatím nemáte adresu, ze které lze odesílat."
+      "no_addresses": "Zatím nemáte adresu, ze které lze odesílat.",
+      "use_label": "Podpis",
+      "own": "Vlastní podpis",
+      "same_as": "Stejný jako {address}",
+      "shared_note": "Používá podpis adresy {address}. Upravte ho tam."
     },
     "search": {
       "addresses": "identita identity alias aliasy odesílatel adresa odesílatele adresa od identity alias sender",

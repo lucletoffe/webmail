@@ -389,7 +389,11 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
   const forwardMessage = useCallback((target: Email) => {
     openComposeTab({
       mode: 'forward',
-      replyTo: buildReplyContext(target, writeSource),
+      replyTo: {
+        ...buildReplyContext(target, writeSource),
+        sourceAccountId: target.sourceAccountId ?? writeSource.accountId,
+        sourceClientAccountId: replyLogin(target, writeSource),
+      },
       sourceEmailId: target.id,
       sourceEmailSource: writeSource,
       title: buildForwardSubject(target.subject || t('email_composer.new_message'), t('email_composer.prefix.forward')),
@@ -718,9 +722,12 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
   }, [handleReply]);
 
   // Before an automatic sign-out: the typed quick reply is kept as a draft.
-  const handleSaveQuickReplyDraft = useCallback(async (body: string) => {
+  const handleSaveQuickReplyDraft = useCallback(async (body: string, extra?: { identityId?: string }) => {
     if (!client || !email) return;
-    await saveQuickReplyDraft({ client, email, identities, body, replyPrefix: t('email_composer.prefix.reply') });
+    await saveQuickReplyDraft({
+      client, email, identities, body, replyPrefix: t('email_composer.prefix.reply'),
+      pluginIdentityId: extra?.identityId,
+    });
   }, [client, email, identities, t]);
 
   const handleEditDraft = useCallback(() => {

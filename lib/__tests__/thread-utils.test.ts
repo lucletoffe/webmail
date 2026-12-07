@@ -11,6 +11,8 @@ import {
   threadKeyFor,
   threadIdFromKey,
   toggleTagKeywords,
+  listShowsEachMessage,
+  listFolderRole,
 } from '../thread-utils';
 import type { Email, ThreadGroup } from '../jmap/types';
 
@@ -562,5 +564,39 @@ describe('cross-account thread identity (#1012)', () => {
       inAccount('b', { id: 'm1', threadId: 'b' }),
     ], true);
     expect(groups.map((g) => g.emails.length)).toEqual([1, 1]);
+  });
+});
+
+describe('listShowsEachMessage', () => {
+  const view = { disableThreading: false, isScheduledView: false };
+
+  it('lists conversations in an ordinary folder', () => {
+    expect(listShowsEachMessage({ ...view, folderRole: 'inbox' })).toBe(false);
+    expect(listShowsEachMessage({ ...view, folderRole: undefined })).toBe(false);
+  });
+
+  it('lists each message in Drafts, in Scheduled and with grouping off', () => {
+    expect(listShowsEachMessage({ ...view, folderRole: 'drafts' })).toBe(true);
+    expect(listShowsEachMessage({ ...view, isScheduledView: true, folderRole: 'inbox' })).toBe(true);
+    expect(listShowsEachMessage({ ...view, disableThreading: true, folderRole: 'inbox' })).toBe(true);
+  });
+});
+
+describe('listFolderRole', () => {
+  const mailboxes = [{ id: 'mb-in', role: 'inbox' }, { id: 'mb-dr', role: 'drafts' }, { id: 'mb-x', role: null }];
+  const base = { mailboxes, mailboxId: 'mb-in', searching: false, searchMailboxId: '' };
+
+  it("is the listed folder's role", () => {
+    expect(listFolderRole(base)).toBe('inbox');
+    expect(listFolderRole({ ...base, mailboxId: 'mb-x' })).toBeUndefined();
+  });
+
+  it("is the search scope's role in a search", () => {
+    expect(listFolderRole({ ...base, searching: true, searchMailboxId: 'mb-dr' })).toBe('drafts');
+    expect(listFolderRole({ ...base, searching: true, searchMailboxId: 'all' })).toBeUndefined();
+  });
+
+  it('falls back to the role of an aggregate view', () => {
+    expect(listFolderRole({ ...base, mailboxId: '__unified_drafts__', unifiedRole: 'drafts' })).toBe('drafts');
   });
 });

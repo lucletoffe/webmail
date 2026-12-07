@@ -955,16 +955,22 @@ describe('ThreadListItem swipe on a conversation', () => {
     expect(onArchive).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }));
   });
 
-  // A tablet draws the compact desktop layout (600-1024px) and keeps the swipe;
-  // a mouse in a window that narrow does not get it.
+  // A tablet draws the compact desktop layout (600-1024px), or the full one in
+  // landscape (#1831), and keeps the swipe; a mouse does not get it.
   it.each([
-    ['swipes on a touch screen of a compact desktop', true, 1],
-    ['does not swipe with a mouse', false, 0],
-  ])('%s', (_name, coarse, calls) => {
-    useUIStore.setState({ isMobile: false, isCompact: true, isDesktop: true });
+    ['swipes on a touch screen of a compact desktop', true, true, 1],
+    ['swipes on a touch screen of the full desktop', true, false, 1],
+    ['does not swipe with a mouse', false, true, 0],
+    ['does not swipe with a mouse on the full desktop', false, false, 0],
+  ])('%s', (_name, coarse, compact, calls) => {
+    useUIStore.setState({ isMobile: false, isCompact: compact, isDesktop: true });
     useSettingsStore.setState({ swipeRightAction: 'archive', swipeLeftAction: 'delete' } as never);
+    const width = compact ? 900 : 1366;
     const spy = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
-      matches: coarse && query === '(pointer: coarse) and (width < 64rem)', media: query, onchange: null,
+      // A media query engine in miniature: only the touch and width parts matter here.
+      matches: coarse && query.includes('(pointer: coarse)')
+        && (!query.includes('width < 64rem') || width < 1024),
+      media: query, onchange: null,
       addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {},
       dispatchEvent: () => false,
     }) as MediaQueryList);
@@ -1071,5 +1077,60 @@ describe('ThreadListItem for screen readers and keyboards (SR-01, MO-18)', () =>
     const [thread] = groupEmailsByThread([first, second]);
     render(<ThreadListItem thread={thread} isExpanded={false} onToggleExpand={() => {}} onEmailSelect={() => {}} />);
     expect(screen.getByRole('button', { name: /expand_named/ })).toBeTruthy();
+  });
+});
+
+// #1701: ticking a row is where Mountain View's j / k cursor goes next. The
+// row reports every tick made by hand; the app moves the cursor.
+describe('ThreadListItem reporting a tick', () => {
+  const conversation = () => [
+    makeEmail({ id: 'older', receivedAt: '2024-01-14T10:00:00Z' }),
+    makeEmail({ id: 'newer', receivedAt: '2024-01-15T10:00:00Z' }),
+  ];
+
+  function setup(emails: Email[], selected: string[] = []) {
+    useSettingsStore.setState({ interfaceLayout: 'mountain-view', mailLayout: 'split', density: 'regular' } as never);
+    useUIStore.setState({ isMobile: false, isCompact: false, isDesktop: true });
+    useEmailStore.setState({ selectedEmailKeys: new Set(selected), selectedMailbox: 'inbox' });
+    const onTick = vi.fn();
+    const onEmailSelect = vi.fn();
+    const [thread] = groupEmailsByThread(emails);
+    render(
+      <ThreadListItem thread={thread} isExpanded={false} onToggleExpand={() => {}} onEmailSelect={onEmailSelect} onTick={onTick} />,
+    );
+    return { onTick, onEmailSelect };
+  }
+
+  it('reports a message ticked from its checkbox', () => {
+    const { onTick, onEmailSelect } = setup([makeEmail()]);
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(onEmailSelect).not.toHaveBeenCalled();
+    expect(onTick).toHaveBeenCalledWith(expect.objectContaining({ id: 'email-1' }));
+  });
+
+  it('reports it unticked too', () => {
+    const { onTick } = setup([makeEmail()], ['email-1']);
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect([...useEmailStore.getState().selectedEmailKeys]).toEqual([]);
+    expect(onTick).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a conversation ticked from its checkbox with its newest message', () => {
+    const { onTick } = setup(conversation());
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(onTick).toHaveBeenCalledWith(expect.objectContaining({ id: 'newer' }));
+  });
+
+  it('reports a Ctrl+click tick', () => {
+    const { onTick } = setup(conversation());
+    fireEvent.click(screen.getByText('Test Subject'), { ctrlKey: true });
+    expect(onTick).toHaveBeenCalledWith(expect.objectContaining({ id: 'newer' }));
+  });
+
+  it('reports nothing when the row is opened', () => {
+    const { onTick, onEmailSelect } = setup([makeEmail()]);
+    fireEvent.click(screen.getByText('Test Subject'));
+    expect(onEmailSelect).toHaveBeenCalledTimes(1);
+    expect(onTick).not.toHaveBeenCalled();
   });
 });

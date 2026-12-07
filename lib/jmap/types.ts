@@ -63,10 +63,19 @@ export interface Email {
   inReplyTo?: string[];
   references?: string[];
   headers?: Record<string, string | string[]>;
+  /** High or low priority from X-Priority / Importance, set by list fetches (lib/message-priority.ts). */
+  priority?: 'high' | 'low';
   // Security headers parsed
   authenticationResults?: AuthenticationResults;
   /** See authenticationResultsOnReceipt (lib/email-headers.ts); set by the full message fetch. */
   authenticationResultsOnReceipt?: boolean;
+  /**
+   * The message carries Authentication-Results, but none this server can be
+   * shown to have written (authenticationResultsOnReceipt), or it came from
+   * an imported file: they were left out of authenticationResults, so they
+   * give no verdict either way.
+   */
+  authenticationResultsIgnored?: boolean;
   spamScore?: number;
   spamStatus?: string;
   spamLLM?: {
@@ -766,6 +775,8 @@ export interface CalendarEvent {
   locale: string | null;
   replyTo: Record<string, string> | null;
   organizerCalendarAddress: string | null;
+  /** The iTIP method ("request", "reply", ...) of a parsed .ics; only CalendarEvent/parse sets it. */
+  method?: string;
   participants: Record<string, CalendarParticipant> | null;
   mayInviteSelf: boolean;
   mayInviteOthers: boolean;
@@ -883,7 +894,9 @@ export interface CalendarVirtualLocation {
 
 export interface CalendarLink {
   '@type': 'Link';
-  href: string;
+  /** A link points either to a URL or to a blob the server stores (JSCalendar 2.0). */
+  href?: string;
+  blobId?: string;
   cid: string | null;
   contentType: string | null;
   size: number | null;
