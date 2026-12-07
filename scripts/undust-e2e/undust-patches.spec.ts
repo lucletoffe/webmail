@@ -511,8 +511,9 @@ test("a conversation with a draft says so in the list, and Drafts lists each dra
     await expect(rows).toHaveCount(2);
     await expect(list.getByTestId("row-reply-draft")).toHaveCount(0);
     await shot(page, "drafts-each-draft");
+    // The older draft opens itself (a text draft: the plain-text editor).
     await list.locator('[data-email-id="email-026"]').first().click();
-    await expect(page.locator(".ProseMirror").first()).toContainText("Can we add the signature editor?");
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/Can we add the signature editor\?/);
   });
 });
 
