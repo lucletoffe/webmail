@@ -2072,6 +2072,17 @@
         "sound_desc": "Spela ett ljud för kalenderpåminnelser"
       }
     },
+    "keyboard_shortcuts": {
+      "title": "Kortkommandon",
+      "description": "Ge e-poståtgärderna egna tangenter, till exempel Ctrl + E för att arkivera. En tangent du väljer ersätter den inbyggda.",
+      "change": "Ändra",
+      "reset": "Återställ",
+      "reset_all": "Återställ alla kortkommandon",
+      "recording": "Tryck på den nya tangenten… (Esc för att avbryta)",
+      "invalid": "{key} kan inte användas: appen eller webbläsaren behåller den.",
+      "taken": "{key} används redan av ”{action}”.",
+      "fixed_keys": "Tangenterna för att röra sig i listan (j, k, pilar, Enter, Esc, g-sekvenser), x, ? och Ctrl/⌘ + A behåller sina tangenter."
+    },
     "language_region": {
       "title": "Språk, region och tid",
       "description": "Språk, datumformat, tidsformat och andra regionala inställningar",
@@ -5158,7 +5169,16 @@
       "cancel": "Avbryt",
       "color": "Färg",
       "expand": "Expandera",
-      "restore_size": "Återställ"
+      "restore_size": "Återställ",
+      "undust_meet_generate": "Generate an undust visio link",
+      "undust_meet_generating": "Generating…",
+      "undust_meet_prompt": "Add an undust visio link to this event?",
+      "undust_meet_prompt_yes": "Yes",
+      "undust_meet_prompt_no": "No",
+      "undust_meet_error": "Could not generate the visio link (code {code}).",
+      "undust_meet_error_401": "Session with Ops expired. Sign in to Ops and try again:",
+      "meeting_link_description_label": "Video call (browser, no account or app needed):",
+      "meeting_link_description_label_other": "Video call:"
     },
     "participants": {
       "availability": {
