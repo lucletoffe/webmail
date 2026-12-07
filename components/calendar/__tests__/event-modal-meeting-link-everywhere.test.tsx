@@ -70,7 +70,10 @@ describe('EventModal meeting link in location and description', () => {
     const data = await editAndSave(meeting('me@example.com'), () => {
       fireEvent.change(titleField(), { target: { value: 'Besoins - IA' } });
     });
-    expect(Object.values(data.locations!)[0].name).toBe(OLD);
+    // Only members with a value (#1674): a null description, locationTypes or
+    // links member keeps Stalwart from writing the LOCATION line Google
+    // Calendar and Outlook read.
+    expect(data.locations).toEqual({ loc1: { '@type': 'Location', name: OLD } });
     expect(data.description).toBe(`form.meeting_link_description_label ${OLD}`);
   });
 
@@ -84,6 +87,16 @@ describe('EventModal meeting link in location and description', () => {
     });
     expect(Object.values(data.locations!)[0].name).toBe(NEW);
     expect(data.description).toBe(`Ordre du jour\n\nform.meeting_link_description_label ${NEW}`);
+  });
+
+  it('keeps the key and the other members of a location the event had when the link replaces it', async () => {
+    const event = meeting('me@example.com', {
+      locations: { 'loc-x': { '@type': 'Location', name: OLD, timeZone: 'Europe/Paris', description: null } } as unknown as CalendarEvent['locations'],
+    });
+    const data = await editAndSave(event, () => {
+      fireEvent.change(link(), { target: { value: NEW } });
+    });
+    expect(data.locations).toEqual({ 'loc-x': { '@type': 'Location', name: NEW, timeZone: 'Europe/Paris' } });
   });
 
   it('keeps a location the user typed when the link changes', async () => {

@@ -25,7 +25,7 @@ import { allowEmailMove, createMailboxWithHooks, emitEmailMove, idsFromSelection
 import { emailSummary, emailToReadView } from "@/lib/plugin-projection";
 import { emailInMailbox } from "@/lib/move-targets";
 import { resolveThreadRoute } from "@/lib/thread-routing";
-import { emailKeyFor, threadKeyFor, threadIdFromKey, KEYWORD_PREFIX, KEYWORD_PREFIX_LEGACY } from "@/lib/thread-utils";
+import { emailKeyFor, threadKeyFor, threadIdFromKey, KEYWORD_PREFIX, KEYWORD_PREFIX_LEGACY, listFolderRole, listShowsEachMessage } from "@/lib/thread-utils";
 import { provideSearchResults, type ProvidedSearchResult } from "@/lib/plugin-search-results";
 import { positionsByAccount, fetchUnifiedEmails, fetchUnifiedMailboxCounts, searchUnifiedEmails, advancedSearchUnifiedEmails, fetchCrossViewEmails, searchCrossViewEmails, advancedSearchCrossViewEmails, fetchTagEmails, trashAndJunkIds, resolveJmapTarget, unifiedEmptyTargets, searchAcrossAccounts, advancedSearchAcrossAccounts, emailsByIdAcrossAccounts, getCrossUnreadTotal, dedupeUnifiedAccounts, unifiedServerKey, type AcrossAccountsSearchOptions, type UnifiedAccountClient, type UnifiedMailboxCounts } from "@/lib/unified-mailbox";
 import { withoutHiddenFolders } from "@/lib/team-mailboxes/hidden-folders";
@@ -1081,12 +1081,40 @@ export interface ListHold {
   keywords: HeldKeywords;
 }
 
+/** What decides how the message list draws its rows (see listShowsEachMessageIn). */
+export type ListRowsView = Pick<EmailStore,
+  'mailboxes' | 'selectedMailbox' | 'searchQuery' | 'searchFilters' | 'searchMailboxId' | 'isUnifiedView' | 'unifiedRole' | 'isScheduledView'>;
+
+/**
+ * Whether the message list shows one row per message rather than one per
+ * conversation (listShowsEachMessage): grouping off, Scheduled, or Drafts,
+ * the search's folder in a search. The one rule for the rows, the selection's
+ * counts and toasts, and the open message's row. `view.selectedMailbox` is
+ * the folder the rows come from (EmailList passes the one they were fetched for).
+ */
+export function listShowsEachMessageIn(
+  view: ListRowsView,
+  disableThreading = useSettingsStore.getState().disableThreading,
+): boolean {
+  return listShowsEachMessage({
+    disableThreading,
+    isScheduledView: view.isScheduledView,
+    folderRole: listFolderRole({
+      mailboxes: view.mailboxes,
+      mailboxId: view.selectedMailbox,
+      searching: !!view.searchQuery || !isFilterEmpty(view.searchFilters),
+      searchMailboxId: view.searchMailboxId,
+      unifiedRole: view.isUnifiedView ? view.unifiedRole : null,
+    }),
+  });
+}
+
 /**
  * The list row an email is shown in: its thread, or the email itself when the
- * list is not threaded - the same key EmailList groups by.
+ * list shows each message - the same key EmailList groups by.
  */
-export function listRowKey(email: Email, isScheduledView: boolean): string {
-  return useSettingsStore.getState().disableThreading || isScheduledView ? email.id : threadKeyFor(email);
+export function listRowKey(email: Email, view: ListRowsView): string {
+  return listShowsEachMessageIn(view) ? email.id : threadKeyFor(email);
 }
 
 /** Delta-sync baseline of the plain folder list (see EmailStore.emailListSync). */
@@ -4151,11 +4179,12 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
     }
   },
   holdListRow: (rowKey) => {
-    const { listHold, emails, isScheduledView } = get();
+    const state = get();
+    const { listHold, emails } = state;
     if (listHold?.rowKey === rowKey) return;
     const keywords = new Map<string, Email['keywords']>();
     for (const email of emails) {
-      if (listRowKey(email, isScheduledView) === rowKey) keywords.set(email.id, email.keywords);
+      if (listRowKey(email, state) === rowKey) keywords.set(email.id, email.keywords);
     }
     set({ listHold: { rowKey, keywords } });
   },
@@ -9861,7 +9890,7 @@ useEmailStore.subscribe((state, prev) => {
 useEmailStore.subscribe((state, prev) => {
   const email = state.selectedEmail;
   if (!email || email.id === prev.selectedEmail?.id) return;
-  state.holdListRow(listRowKey(email, state.isScheduledView));
+  state.holdListRow(listRowKey(email, state));
 });
 
 // Changing "Search in" moves the open folder's scope along with it, unless

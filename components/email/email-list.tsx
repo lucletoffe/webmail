@@ -40,7 +40,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useArchiveActionEnabled } from "@/lib/archive-gate";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useEmailStore, resolveEmailBlobContext, ArchiveMailboxNotFoundError, resolveSelectedEmails, bulkDeleteIsPermanent, shouldConfirmBulkDelete, viewedFolder, removalFolder, canRemoveFromFolder, restoreBatchesForSelection, type ListRow , type CrossAccountMoveReceipt } from "@/stores/email-store";
+import { useEmailStore, listShowsEachMessageIn, resolveEmailBlobContext, ArchiveMailboxNotFoundError, resolveSelectedEmails, bulkDeleteIsPermanent, shouldConfirmBulkDelete, viewedFolder, removalFolder, canRemoveFromFolder, restoreBatchesForSelection, type ListRow , type CrossAccountMoveReceipt } from "@/stores/email-store";
 import { useRemoveFromFolder } from "@/hooks/use-remove-from-folder";
 import { useShallow } from "zustand/react/shallow";
 import { useAuthStore } from "@/stores/auth-store";
@@ -53,7 +53,7 @@ import { MailListRowsSkeleton, type MailRowShape } from "@/components/boot-skele
 import { densityShowsAttachmentChips, type Density } from "@/lib/density";
 import { useUIStore } from "@/stores/ui-store";
 import { useMessageListTabsStore } from "@/stores/message-list-tabs-store";
-import { emailKeyFor, groupEmailsByThread, sortThreadGroups, threadKeyFor, getEmailTagIds, getThreadTagIds, listFolderRole, listShowsEachMessage } from "@/lib/thread-utils";
+import { emailKeyFor, groupEmailsByThread, sortThreadGroups, threadKeyFor, getEmailTagIds, getThreadTagIds } from "@/lib/thread-utils";
 import { useContextMenu } from "@/hooks/use-context-menu";
 import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 import { useTranslations } from "next-intl";
@@ -379,14 +379,10 @@ export function EmailList({
   const activeAccountId = useAuthStore((state) => state.activeAccountId);
   const activeTabId = useMessageListTabsStore((state) => state.activeTabId);
 
-  const eachMessage = listShowsEachMessage({
-    disableThreading,
-    isScheduledView,
-    folderRole: listFolderRole({
-      mailboxes, mailboxId: rowsView.mailboxId, searching: !!searchQuery || !isFilterEmpty(searchFilters),
-      searchMailboxId, unifiedRole: rowsView.isUnifiedView ? rowsView.unifiedRole : null,
-    }),
-  });
+  const eachMessage = listShowsEachMessageIn({
+    mailboxes, selectedMailbox: rowsView.mailboxId, searchQuery, searchFilters, searchMailboxId,
+    isUnifiedView: rowsView.isUnifiedView, unifiedRole: rowsView.unifiedRole, isScheduledView,
+  }, disableThreading);
 
   const allThreadGroups = useMemo(() => {
     const listOrder = searchQuery || crossView || !isFilterEmpty(searchFilters) ? [] : fetchedListOrder;

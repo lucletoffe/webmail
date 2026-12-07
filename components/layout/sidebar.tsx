@@ -87,7 +87,7 @@ import { useVacationStore } from "@/stores/vacation-store";
 import { useManagedAccountStore } from "@/stores/managed-account-store";
 import { useSettingsStore, getKeywordVisibility } from "@/stores/settings-store";
 import { usePolicyStore } from "@/stores/policy-store";
-import { useEmailStore, buildTagViewAccountClients, type EmailRestoreBatch, type CrossAccountMoveReceipt } from "@/stores/email-store";
+import { useEmailStore, listShowsEachMessageIn, buildTagViewAccountClients, type EmailRestoreBatch, type CrossAccountMoveReceipt } from "@/stores/email-store";
 import { trashAndJunkIds, unifiedRoleMailboxIds } from "@/lib/unified-mailbox";
 import { toast } from "@/stores/toast-store";
 import { toastWithUndo, undoLabels, undoMoveAction } from "@/lib/email-action-toast";
@@ -1039,7 +1039,7 @@ function useFolderMoveToasts() {
       toastWithUndo(
         count === 1
           ? tListExtra('moved_to', { mailbox: mailboxName })
-          : batchToastTitle(tRoot, 'move', count, useSettingsStore.getState().disableThreading, mailboxName),
+          : batchToastTitle(tRoot, 'move', count, listShowsEachMessageIn(useEmailStore.getState()), mailboxName),
         undoMoveAction(useAuthStore.getState().client, restore, undoLabels(tNotifications), receipts),
       );
     },

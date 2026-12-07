@@ -5,13 +5,14 @@ type Translate = (key: string, values?: Record<string, string | number>) => stri
 
 /**
  * How many rows a selection covers, as the selection bar counts them:
- * conversations, or messages with conversations off. A conversation row ticks
+ * conversations, or messages where the list shows each message (`eachMessage`,
+ * see listShowsEachMessageIn: grouping off, Drafts, Scheduled). A conversation row ticks
  * every message of it the list holds, so the selected keys alone count too
  * many. `keyCount` is the number of selected keys, for keys no loaded message
  * stands behind.
  */
-export function selectionRowCount(selected: readonly Email[], keyCount: number, disableThreading: boolean): number {
-  if (disableThreading || selected.length === 0) return keyCount;
+export function selectionRowCount(selected: readonly Email[], keyCount: number, eachMessage: boolean): number {
+  if (eachMessage || selected.length === 0) return keyCount;
   return new Set(selected.map((email) => threadKeyFor(email))).size;
 }
 
@@ -26,10 +27,10 @@ export function batchToastTitle(
   t: Translate,
   action: BatchToastAction,
   count: number,
-  disableThreading: boolean,
+  eachMessage: boolean,
   mailbox?: string,
 ): string {
-  if (disableThreading) {
+  if (eachMessage) {
     if (action === "archive") return t("notifications.emails_archived", { count });
     if (action === "move") {
       return mailbox

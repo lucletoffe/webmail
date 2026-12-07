@@ -1330,18 +1330,9 @@ export function EventModal({
         });
         if (filled.location !== current.location) {
           if (filled.location) {
-            data.locations = {
-              loc1: {
-                "@type": "Location",
-                name: filled.location,
-                description: null,
-                locationTypes: null,
-                coordinates: null,
-                timeZone: null,
-                links: null,
-                relativeTo: null,
-              },
-            };
+            // Only members with a value, as the location field writes it
+            // (#1674): a null one keeps Stalwart from writing LOCATION.
+            data.locations = locationsWithName(filled.location, seed?.locations);
           } else if (event?.locations && Object.keys(event.locations).length > 0) {
             data.locations = null;
           } else {
