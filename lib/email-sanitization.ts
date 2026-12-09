@@ -196,8 +196,9 @@ export function sanitizeEmailBodyForIframe(
   // Outlook's Wingdings symbols (the "J" smiley, list bullets) shown as the
   // Unicode character, as nothing outside Windows has the font. Here and not
   // in sanitizeEmailHtml: a reply quotes the original letter for its
-  // recipient, and a printout re-sanitizes this converted body, which a
-  // second conversion would change (0x9E "·" is also the byte of a clock).
+  // recipient, and a printout re-sanitizes this converted body. The pass
+  // must run once: its output can be read as Wingdings again (byte 0x9E
+  // gives "·", U+00B7, which is also byte 0xB7, a clock face).
   if (mayContainWingdings(html)) {
     DOMPurify.addHook('afterSanitizeElements', convertWingdingsTextNode);
   }

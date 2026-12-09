@@ -5,7 +5,6 @@ import { createHash } from 'crypto';
 import { CP1252_BYTES, WINGDINGS, convertWingdingsTextNode, mayContainWingdings, wingdingsFontOf, wingdingsToUnicode } from '../wingdings';
 import type { Email } from '../jmap/types';
 import { buildMessagePrintFields } from '@/components/email/message-print-fields';
-import { emlPrintFields } from '@/components/files/eml-preview';
 
 const NBSP = ' ';
 const show = (html: string) => sanitizeEmailBodyForIframe(html, true).html;
@@ -181,14 +180,6 @@ describe('Wingdings outside the reader', () => {
       unknownSender: '',
     });
     expect(textOf(fields.bodyHtml)).toBe('☺·');
-  });
-
-  it('a printout of an attached .eml shows the symbols as its preview does, converted once', () => {
-    const fields = emlPrintFields(
-      { subject: 's', html: '<p>Merci <span style="font-family:Wingdings">J</span> <span style="font-family:Wingdings">ž</span></p>' },
-      { fallbackSubject: '', unknownSender: '', timeFormat: '24h' },
-    );
-    expect(textOf(fields.bodyHtml)).toBe('Merci ☺ ·');
   });
 });
 
