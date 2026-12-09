@@ -135,7 +135,7 @@ export function wingdingsFontOf(style: string | null | undefined, face?: string 
 }
 
 // Their content is not text that a font draws.
-const RAW_TEXT_TAGS = new Set(['style', 'script', 'title', 'textarea', 'noscript', 'xmp', 'noembed', 'noframes']);
+const RAW_TEXT_TAGS = new Set(['style', 'script', 'title', 'textarea']);
 
 /**
  * Whether the text of `node` is drawn in Wingdings: the font of the nearest
@@ -158,9 +158,11 @@ function inWingdings(node: Node): boolean {
  * and the ancestors of a text node are already sanitized when it is reached.
  */
 export function convertWingdingsTextNode(node: Node): void {
-  if (node.nodeType !== 3 || !node.nodeValue || !inWingdings(node)) return;
-  const converted = wingdingsToUnicode(node.nodeValue);
-  if (converted !== node.nodeValue) node.nodeValue = converted;
+  const text = node.nodeType === 3 ? node.nodeValue ?? '' : '';
+  // Spaces and no-break spaces never change: skip the climb for them.
+  if (!/\S/.test(text) || !inWingdings(node)) return;
+  const converted = wingdingsToUnicode(text);
+  if (converted !== text) node.nodeValue = converted;
 }
 
 /**

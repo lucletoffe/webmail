@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import DOMPurify from 'dompurify';
 import { sanitizeEmailBodyForIframe, sanitizeEmailHtml } from '../email-sanitization';
 import { convertWingdingsTextNode, mayContainWingdings, wingdingsFontOf, wingdingsToUnicode } from '../wingdings';
+import type { Email } from '../jmap/types';
+import { buildMessagePrintFields } from '@/components/email/message-print-fields';
+import { emlPrintFields } from '@/components/files/eml-preview';
 
 const NBSP = ' ';
 const show = (html: string) => sanitizeEmailBodyForIframe(html, true).html;
@@ -110,10 +113,14 @@ describe('Wingdings in a displayed mail body (sanitizeEmailBodyForIframe)', () =
     expect(a.textContent).toBe('☺');
   });
 
-  it('leaves the CSS of a <style> element alone', () => {
-    const out = show('<style>.x{font-family:Wingdings}</style><span class="x" style="font-family:Wingdings">J</span>');
-    expect(out).toContain('.x{font-family:Wingdings}');
+  it('leaves the CSS of a <style> element alone, even under a Wingdings element', () => {
+    const out = show('<div style="font-family:Wingdings"><style>.J{font-family:Wingdings}</style><span>J</span></div>');
+    expect(out).toContain('<style>.J{font-family:Wingdings}</style>');
     expect(textOf(out.replace(/<style>[\s\S]*?<\/style>/, ''))).toBe('☺');
+  });
+
+  it('converts once: "ž" (byte 0x9E) shows "·", not the clock of byte 0xB7', () => {
+    expect(textOf(show('<span style="font-family:Wingdings">ž</span>'))).toBe('·');
   });
 
   it('does not convert a body that never names the font', () => {
@@ -128,9 +135,30 @@ describe('Wingdings in a displayed mail body (sanitizeEmailBodyForIframe)', () =
 
 describe('Wingdings outside the reader', () => {
   it('a reply quote (sanitizeEmailHtml) keeps the original letter for the recipient', () => {
-    // The printout takes the reader's already converted body, and a quote
-    // still carries the font: converting twice would turn "·" into a clock.
     expect(sanitizeEmailHtml('<span style="font-family:Wingdings">J</span>')).toBe('<span style="font-family:Wingdings">J</span>');
+  });
+
+  it('a printout of the reader\'s body keeps its symbols as converted', () => {
+    // The span still names the font: a second conversion would turn "·" into a clock.
+    const reader = show('<span style="font-family:Wingdings">Jž</span>');
+    const fields = buildMessagePrintFields({
+      email: { id: 'p1', subject: 's', from: [{ email: 'a@example.org' }], receivedAt: '2026-12-09T10:00:00Z' } as Email,
+      html: reader,
+      isHtml: true,
+      attachments: [],
+      timeFormat: '24h',
+      noSubject: '',
+      unknownSender: '',
+    });
+    expect(textOf(fields.bodyHtml)).toBe('☺·');
+  });
+
+  it('a printout of an attached .eml shows the symbols as its preview does, converted once', () => {
+    const fields = emlPrintFields(
+      { subject: 's', html: '<p>Merci <span style="font-family:Wingdings">J</span> <span style="font-family:Wingdings">ž</span></p>' },
+      { fallbackSubject: '', unknownSender: '', timeFormat: '24h' },
+    );
+    expect(textOf(fields.bodyHtml)).toBe('Merci ☺ ·');
   });
 });
 

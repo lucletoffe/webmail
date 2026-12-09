@@ -33,5 +33,8 @@ describe('conversation view shows Outlook\'s Wingdings symbols', () => {
     );
     const srcdoc = container.querySelector('iframe')!.getAttribute('srcdoc') ?? '';
     expect(srcdoc).toContain('mso-fareast-language:EN-US">☺</span> Jean');
+    // The hook is gone: the next sanitize (a reply quote) keeps the letter.
+    const DOMPurify = (await import('dompurify')).default;
+    expect(DOMPurify.sanitize('<span style="font-family:Wingdings">J</span>')).toBe('<span style="font-family:Wingdings">J</span>');
   }, 30_000);
 });

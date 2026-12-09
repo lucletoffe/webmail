@@ -913,9 +913,13 @@ export function ConversationEmailBody({
         const wingdings = mayContainWingdings(htmlContent);
         if (wingdings) DOMPurify.addHook('afterSanitizeElements', convertWingdingsTextNode);
 
-        const sanitized = DOMPurify.sanitize(htmlContent, sanitizeConfig);
-        DOMPurify.removeHook('afterSanitizeAttributes');
-        if (wingdings) DOMPurify.removeHook('afterSanitizeElements');
+        let sanitized: string;
+        try {
+          sanitized = DOMPurify.sanitize(htmlContent, sanitizeConfig);
+        } finally {
+          DOMPurify.removeHook('afterSanitizeAttributes');
+          if (wingdings) DOMPurify.removeHook('afterSanitizeElements', convertWingdingsTextNode);
+        }
 
         let finalHtml = sanitized;
         if (blockedExternalContent) {
