@@ -65,6 +65,7 @@ describe('wingdingsFontOf', () => {
   it('reads the font shorthand, in declaration order', () => {
     expect(wingdingsFontOf('font:7.0pt "Times New Roman"')).toBe(false);
     expect(wingdingsFontOf('font:bold 12px/1.2 Wingdings')).toBe(true);
+    expect(wingdingsFontOf('font:700 12px Wingdings')).toBe(true);
     expect(wingdingsFontOf('font-family:Wingdings;font:7pt Arial')).toBe(false);
   });
 
@@ -74,6 +75,7 @@ describe('wingdingsFontOf', () => {
 
   it('says nothing when the element names no family', () => {
     expect(wingdingsFontOf('color:red')).toBeNull();
+    expect(wingdingsFontOf('font-family:inherit')).toBeNull();
     expect(wingdingsFontOf('mso-symbol-font-family:Wingdings')).toBeNull();
     expect(wingdingsFontOf(null)).toBeNull();
   });
@@ -107,6 +109,10 @@ describe('Wingdings in a displayed mail body (sanitizeEmailBodyForIframe)', () =
 
   it('follows the font shorthand', () => {
     expect(textOf(show('<span style="font:bold 12pt Wingdings">J</span><span style="font-family:Wingdings"><span style="font:7pt Arial">J</span></span>'))).toBe('☺J');
+  });
+
+  it('lets font-family:inherit keep the parent\'s Wingdings', () => {
+    expect(textOf(show('<span style="font-family:Wingdings"><span style="font-family:inherit">J</span></span>'))).toBe('☺');
   });
 
   it('converts text in <font face="Wingdings">', () => {

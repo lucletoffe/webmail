@@ -13,9 +13,9 @@
 // the last step (a string tokenizer would read some markup differently from
 // the browser).
 //
-// Same table and same rules as Bulwark Mobile (src/lib/wingdings.ts, whose
-// pass is page source for its WebView): a message shows the same symbols in
-// the app and in the webmail. A change to one goes to the other.
+// Same table and same rules as Bulwark Mobile 564a18c5 (src/lib/wingdings.ts,
+// whose pass is page source for its WebView): a message shows the same
+// symbols in the app and in the webmail. A change to one goes to the other.
 
 /**
  * Wingdings code point (0x21..0xFF) → Unicode. Where the exact Unicode 7
@@ -120,7 +120,7 @@ function firstFamily(value: string): string {
  * ('7.0pt "Times New Roman"', 'bold 12px/1.2 Wingdings').
  */
 function shorthandFamily(value: string): string | null {
-  const m = value.match(/(?:^|\s)[\d.]+[a-z%]*(?:\/\S+)?\s+(\S[\s\S]*)$/i);
+  const m = value.match(/(?:^|\s)[\d.]+(?:px|pt|pc|em|rem|ex|ch|%|in|cm|mm|q|vw|vh|vmin|vmax)(?:\/\S+)?\s+(\S[\s\S]*)$/i);
   return m ? m[1]! : null;
 }
 
@@ -143,7 +143,9 @@ export function wingdingsFontOf(style: string | null | undefined, face?: string 
     const prop = decl.slice(0, at).trim().toLowerCase();
     const value = decl.slice(at + 1);
     if (prop === 'font-family') {
-      result = firstFamily(value) === 'wingdings';
+      // A CSS-wide keyword names no family: the parent's applies.
+      const family = firstFamily(value);
+      result = /^(inherit|initial|unset|revert)$/.test(family) ? null : family === 'wingdings';
     } else if (prop === 'font') {
       const family = shorthandFamily(value);
       if (family !== null) result = firstFamily(family) === 'wingdings';
