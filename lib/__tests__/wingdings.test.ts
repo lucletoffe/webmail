@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import DOMPurify from 'dompurify';
 import { sanitizeEmailBodyForIframe, sanitizeEmailHtml } from '../email-sanitization';
-import { convertWingdingsTextNode, mayContainWingdings, wingdingsFontOf, wingdingsToUnicode } from '../wingdings';
+import { createHash } from 'crypto';
+import { CP1252_BYTES, WINGDINGS, convertWingdingsTextNode, mayContainWingdings, wingdingsFontOf, wingdingsToUnicode } from '../wingdings';
 import type { Email } from '../jmap/types';
 import { buildMessagePrintFields } from '@/components/email/message-print-fields';
 import { emlPrintFields } from '@/components/files/eml-preview';
@@ -21,11 +22,26 @@ describe('wingdingsToUnicode', () => {
   });
 
   it('maps the Outlook list bullets § Ø ü', () => {
-    expect(wingdingsToUnicode('§Øü')).toBe('▪➢✔');
+    expect(wingdingsToUnicode('§Øü')).toBe('▪➢✓');
   });
 
   it('reads the private use area F020..F0FF as the font byte', () => {
     expect(wingdingsToUnicode('')).toBe('☺');
+  });
+
+  it('never yields ASCII, so nothing the page could read as markup', () => {
+    for (let b = 0x21; b <= 0xff; b++) {
+      for (const ch of wingdingsToUnicode(String.fromCharCode(b))) {
+        if (ch !== String.fromCharCode(b)) expect(ch.codePointAt(0)!).toBeGreaterThan(0x7f);
+      }
+    }
+  });
+
+  it('has the same table as Bulwark Mobile (sha256 of the two JSON tables)', () => {
+    // Mobile ships JSON.stringify(WINGDINGS) + JSON.stringify(CP1252_BYTES)
+    // into its WebView: the same digest there means the same symbols.
+    const digest = createHash('sha256').update(JSON.stringify(WINGDINGS) + JSON.stringify(CP1252_BYTES)).digest('hex');
+    expect(digest).toBe('98ba8cda06ab5e5cf703ea7089aa301f53a072c7aa0b176783ca84e198e361a9');
   });
 
   it('leaves the space and the no-break space alone', () => {
@@ -47,8 +63,18 @@ describe('wingdingsFontOf', () => {
     expect(wingdingsFontOf('font-family:"Wingdings 3"')).toBe(false);
   });
 
+  it('reads the font shorthand, in declaration order', () => {
+    expect(wingdingsFontOf('font:7.0pt "Times New Roman"')).toBe(false);
+    expect(wingdingsFontOf('font:bold 12px/1.2 Wingdings')).toBe(true);
+    expect(wingdingsFontOf('font-family:Wingdings;font:7pt Arial')).toBe(false);
+  });
+
+  it('lets a Word symbol run win over the declared family', () => {
+    expect(wingdingsFontOf('font-family:Calibri;mso-char-type:symbol;mso-symbol-font-family:Wingdings')).toBe(true);
+  });
+
   it('says nothing when the element names no family', () => {
-    expect(wingdingsFontOf('font:7.0pt "Times New Roman"')).toBeNull();
+    expect(wingdingsFontOf('color:red')).toBeNull();
     expect(wingdingsFontOf('mso-symbol-font-family:Wingdings')).toBeNull();
     expect(wingdingsFontOf(null)).toBeNull();
   });
@@ -71,7 +97,7 @@ describe('Wingdings in a displayed mail body (sanitizeEmailBodyForIframe)', () =
     const bullet = (ch: string) =>
       `<p class=MsoListParagraph style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><span style='font-family:Wingdings;mso-fareast-font-family:Wingdings;mso-bidi-font-family:Wingdings'><span style='mso-list:Ignore'>${ch}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;</span></span></span>Point</p>`;
     const out = show(bullet('§') + bullet('Ø') + bullet('ü'));
-    expect(textOf(out)).toBe(`▪${NBSP}${NBSP}Point➢${NBSP}${NBSP}Point✔${NBSP}${NBSP}Point`);
+    expect(textOf(out)).toBe(`▪${NBSP}${NBSP}Point➢${NBSP}${NBSP}Point✓${NBSP}${NBSP}Point`);
     expect(out).toContain('&nbsp;&nbsp;');
   });
 
@@ -80,13 +106,17 @@ describe('Wingdings in a displayed mail body (sanitizeEmailBodyForIframe)', () =
     expect(textOf(out)).toBe('Bien reçu ☺');
   });
 
+  it('follows the font shorthand', () => {
+    expect(textOf(show('<span style="font:bold 12pt Wingdings">J</span><span style="font-family:Wingdings"><span style="font:7pt Arial">J</span></span>'))).toBe('☺J');
+  });
+
   it('converts text in <font face="Wingdings">', () => {
     expect(textOf(show('<font face="Wingdings">J</font> ok'))).toBe('☺ ok');
   });
 
   it('leaves a child that switches back to Calibri as written', () => {
-    const out = show('<span style="font-family:Wingdings">J<span style="font-family:Calibri,sans-serif">Jean</span>J</span>');
-    expect(textOf(out)).toBe('☺Jean☺');
+    const out = show('<span style="font-family:Wingdings">J<span style="font-family:Calibri,sans-serif">Java</span>J</span>');
+    expect(textOf(out)).toBe('☺Java☺');
   });
 
   it('leaves Wingdings 2 and Wingdings 3 runs as written', () => {
@@ -95,8 +125,8 @@ describe('Wingdings in a displayed mail body (sanitizeEmailBodyForIframe)', () =
   });
 
   it('leaves text outside a Wingdings run as written', () => {
-    const out = show('<p>Jean §3 Ø ü</p><span style="font-family:Wingdings">J</span>');
-    expect(textOf(out)).toBe('Jean §3 Ø ü☺');
+    const out = show('<p>Java §3 Ø ü</p><span style="font-family:Wingdings">J</span>');
+    expect(textOf(out)).toBe('Java §3 Ø ü☺');
   });
 
   it('shows a private use area character (U+F04A) as ☺', () => {

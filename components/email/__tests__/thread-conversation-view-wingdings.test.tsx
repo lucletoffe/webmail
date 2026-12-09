@@ -12,7 +12,7 @@ vi.mock('next-intl', () => ({
 vi.mock('@/hooks/use-wopi-status', () => ({ useWopiStatus: () => ({ enabled: false }), canWopiOpen: () => false }));
 vi.mock('@/hooks/use-own-domain-address', () => ({ useOwnDomainAddress: () => () => false }));
 
-const HTML = '<p class=MsoNormal>Merci <span style="font-family:Wingdings;color:#16314D;mso-fareast-language:EN-US">J</span> Jean</p>';
+const HTML = '<p class=MsoNormal>Merci <span style="font-family:Wingdings;color:#16314D;mso-fareast-language:EN-US">J</span> Java</p>';
 
 describe('conversation view shows Outlook\'s Wingdings symbols', () => {
   it('renders the AutoCorrect smiley as ☺ and leaves the rest as written', async () => {
@@ -32,7 +32,7 @@ describe('conversation view shows Outlook\'s Wingdings symbols', () => {
       />,
     );
     const srcdoc = container.querySelector('iframe')!.getAttribute('srcdoc') ?? '';
-    expect(srcdoc).toContain('mso-fareast-language:EN-US">☺</span> Jean');
+    expect(srcdoc).toContain('mso-fareast-language:EN-US">☺</span> Java');
     // The hook is gone: the next sanitize (a reply quote) keeps the letter.
     const DOMPurify = (await import('dompurify')).default;
     expect(DOMPurify.sanitize('<span style="font-family:Wingdings">J</span>')).toBe('<span style="font-family:Wingdings">J</span>');

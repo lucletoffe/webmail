@@ -6,21 +6,24 @@
 // message already carries the real character (U+263A), which is why the list
 // preview looks right while the opened message does not.
 //
-// This pass rewrites the text inside a Wingdings run into the Unicode
-// characters Unicode 7 encoded for the font, so the symbol shows on every
-// platform. It only touches text nodes, never a tag or an attribute.
+// The reader rewrites the text of every Wingdings run into the Unicode
+// characters Unicode 7 encoded for the font. It does so on the DOM DOMPurify
+// parsed, from one of its hooks, and only by setting text nodes' nodeValue:
+// no markup is produced or re-read, and DOMPurify's own serialisation stays
+// the last step (a string tokenizer would read some markup differently from
+// the browser).
 //
-// The table, `wingdingsToUnicode` and `wingdingsFontOf` are the same as in
-// Bulwark Mobile (src/lib/wingdings.ts): a message shows the same symbols in
-// the app and in the webmail. Keep the two copies identical.
+// Same table and same rules as Bulwark Mobile (src/lib/wingdings.ts, whose
+// pass is page source for its WebView): a message shows the same symbols in
+// the app and in the webmail. A change to one goes to the other.
 
 /**
  * Wingdings code point (0x21..0xFF) → Unicode. Where the exact Unicode 7
  * character is rarely present in system fonts, a common look-alike is used
  * instead (the checks, crosses and arrows Outlook lists use), so the symbol
- * shows rather than a missing-glyph box.
+ * shows rather than a missing-glyph box. Nothing maps to ASCII.
  */
-const WINGDINGS: Record<number, string> = {
+export const WINGDINGS: Readonly<Record<number, string>> = {
   0x21: '\u{1F589}', 0x22: '✂', 0x23: '✁', 0x24: '\u{1F453}', 0x25: '\u{1F56D}',
   0x26: '\u{1F56E}', 0x27: '\u{1F56F}', 0x28: '\u{1F57F}', 0x29: '✆', 0x2a: '\u{1F582}',
   0x2b: '\u{1F583}', 0x2c: '\u{1F4EA}', 0x2d: '\u{1F4EB}', 0x2e: '\u{1F4EC}', 0x2f: '\u{1F4ED}',
@@ -71,12 +74,12 @@ const WINGDINGS: Record<number, string> = {
   0xee: '⬊', 0xef: '⇦', 0xf0: '⇨', 0xf1: '⇧', 0xf2: '⇩',
   0xf3: '⬄', 0xf4: '⇳', 0xf5: '⬀', 0xf6: '⬁', 0xf7: '⬃',
   0xf8: '⬂', 0xf9: '▭', 0xfa: '▫',
-  // û ü ý þ: ballot cross, check mark, ballot box with cross, with check
-  0xfb: '✘', 0xfc: '✔', 0xfd: '☒', 0xfe: '☑',
+  // û ü ý þ: ballot x, light check mark, ballot box with x, with check
+  0xfb: '✗', 0xfc: '✓', 0xfd: '☒', 0xfe: '☑',
 };
 
 /** What a Windows-1252 decoder made of the bytes 0x80..0x9F. */
-const CP1252_BYTES: Record<string, number> = {
+export const CP1252_BYTES: Readonly<Record<string, number>> = {
   '€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85,
   '†': 0x86, '‡': 0x87, 'ˆ': 0x88, '‰': 0x89, 'Š': 0x8a,
   '‹': 0x8b, 'Œ': 0x8c, 'Ž': 0x8e, '‘': 0x91, '’': 0x92,
@@ -85,13 +88,16 @@ const CP1252_BYTES: Record<string, number> = {
   'ž': 0x9e, 'Ÿ': 0x9f,
 };
 
+
+const HAS = Object.prototype.hasOwnProperty;
+
 /** The Wingdings byte a character of a Wingdings run stands for, if any. */
 function wingdingsByte(ch: string): number | null {
   const cp = ch.codePointAt(0)!;
   // Symbol fonts are also addressed through the private use area F020..F0FF.
   if (cp >= 0xf021 && cp <= 0xf0ff) return cp - 0xf000;
   if (cp >= 0x21 && cp <= 0xff && cp !== 0xa0) return cp;
-  return CP1252_BYTES[ch] ?? null;
+  return HAS.call(CP1252_BYTES, ch) ? CP1252_BYTES[ch]! : null;
 }
 
 /** Rewrite the characters of a Wingdings run (decoded text) to Unicode. */
@@ -99,53 +105,69 @@ export function wingdingsToUnicode(text: string): string {
   let out = '';
   for (const ch of text) {
     const byte = wingdingsByte(ch);
-    out += (byte !== null && WINGDINGS[byte]) || ch;
+    out += byte !== null && HAS.call(WINGDINGS, byte) ? WINGDINGS[byte]! : ch;
   }
   return out;
 }
 
 function firstFamily(value: string): string {
-  const first = value.split(',')[0] ?? '';
+  const first = value.split(',')[0] || '';
   return first.replace(/!important/i, '').trim().replace(/^["']|["']$/g, '').trim().toLowerCase();
 }
 
 /**
+ * The family list of a `font` shorthand: what follows the size
+ * ('7.0pt "Times New Roman"', 'bold 12px/1.2 Wingdings').
+ */
+function shorthandFamily(value: string): string | null {
+  const m = value.match(/(?:^|\s)[\d.]+[a-z%]*(?:\/\S+)?\s+(\S[\s\S]*)$/i);
+  return m ? m[1]! : null;
+}
+
+/**
  * Whether an element's own font settings make its text Wingdings (true),
- * something else (false), or say nothing (null: inherit the parent's).
- * Reads `font-family` and Word's `mso-char-type:symbol` +
- * `mso-symbol-font-family` from `style`, and `<font face>`.
+ * another font (false), or say nothing (null: the parent's applies). Reads
+ * `font-family` and the `font` shorthand in the order they are declared,
+ * then Word's symbol run (`mso-char-type:symbol` + `mso-symbol-font-family`),
+ * which wins, and `<font face>`.
  */
 export function wingdingsFontOf(style: string | null | undefined, face?: string | null): boolean | null {
   let result: boolean | null = null;
-  if (face != null && face.trim()) result = firstFamily(face) === 'wingdings';
-  if (style) {
-    const decls: Record<string, string> = {};
-    for (const decl of style.split(';')) {
-      const i = decl.indexOf(':');
-      if (i < 0) continue;
-      decls[decl.slice(0, i).trim().toLowerCase()] = decl.slice(i + 1);
-    }
-    if (decls['font-family'] !== undefined) result = firstFamily(decls['font-family']) === 'wingdings';
-    const symbolFont = decls['mso-symbol-font-family'];
-    if (symbolFont !== undefined && /\bsymbol\b/i.test(decls['mso-char-type'] ?? '')) {
-      result = firstFamily(symbolFont) === 'wingdings';
+  if (face != null && /\S/.test(face)) result = firstFamily(face) === 'wingdings';
+  if (!style) return result;
+  let symbolType = false;
+  let symbolFont: string | null = null;
+  for (const decl of style.split(';')) {
+    const at = decl.indexOf(':');
+    if (at < 0) continue;
+    const prop = decl.slice(0, at).trim().toLowerCase();
+    const value = decl.slice(at + 1);
+    if (prop === 'font-family') {
+      result = firstFamily(value) === 'wingdings';
+    } else if (prop === 'font') {
+      const family = shorthandFamily(value);
+      if (family !== null) result = firstFamily(family) === 'wingdings';
+    } else if (prop === 'mso-char-type') {
+      symbolType = /\bsymbol\b/i.test(value);
+    } else if (prop === 'mso-symbol-font-family') {
+      symbolFont = value;
     }
   }
+  if (symbolType && symbolFont !== null) result = firstFamily(symbolFont) === 'wingdings';
   return result;
 }
 
-// Their content is not text that a font draws.
-const RAW_TEXT_TAGS = new Set(['style', 'script', 'title', 'textarea']);
+// Their content is not text a font draws (Bulwark Mobile skips the same).
+const SKIPPED_TAGS = new Set(['style', 'script', 'title', 'textarea', 'noscript', 'template', 'svg', 'math']);
 
 /**
  * Whether the text of `node` is drawn in Wingdings: the font of the nearest
- * element up the tree that names one (`font-family`, Word's symbol run, or
- * `<font face>`).
+ * element up the tree that names one. A loop, no recursion.
  */
 function inWingdings(node: Node): boolean {
   for (let el = node.parentElement; el; el = el.parentElement) {
     const tag = el.localName.toLowerCase();
-    if (RAW_TEXT_TAGS.has(tag)) return false;
+    if (SKIPPED_TAGS.has(tag)) return false;
     const own = wingdingsFontOf(el.getAttribute('style'), tag === 'font' ? el.getAttribute('face') : null);
     if (own !== null) return own;
   }
