@@ -6,7 +6,7 @@ import { CP1252_BYTES, WINGDINGS, convertWingdingsTextNode, mayContainWingdings,
 import type { Email } from '../jmap/types';
 import { buildMessagePrintFields } from '@/components/email/message-print-fields';
 
-const NBSP = ' ';
+const NBSP = '\u00a0';
 const show = (html: string) => sanitizeEmailBodyForIframe(html, true).html;
 
 /** The text a reader sees: the body parsed back, tags dropped. */
@@ -25,7 +25,7 @@ describe('wingdingsToUnicode', () => {
   });
 
   it('reads the private use area F020..F0FF as the font byte', () => {
-    expect(wingdingsToUnicode('')).toBe('☺');
+    expect(wingdingsToUnicode('\uf04a')).toBe('☺');
   });
 
   it('never yields ASCII, so nothing the page could read as markup', () => {
@@ -135,7 +135,7 @@ describe('Wingdings in a displayed mail body (sanitizeEmailBodyForIframe)', () =
   });
 
   it('shows a private use area character (U+F04A) as ☺', () => {
-    expect(textOf(show('<span style="font-family:Wingdings"></span>'))).toBe('☺');
+    expect(textOf(show('<span style="font-family:Wingdings">\uf04a</span>'))).toBe('☺');
   });
 
   it('never touches an attribute, even inside a Wingdings run', () => {
