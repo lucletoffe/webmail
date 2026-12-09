@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import DOMPurify from "dompurify";
 import { Email, ThreadGroup } from "@/lib/jmap/types";
+import { convertWingdingsTextNode, mayContainWingdings } from "@/lib/wingdings";
 import { EMAIL_SANITIZE_CONFIG, TRANSPARENT_BLOCKED_PIXEL, blockExternalResourcesOnNode, collapseBlockedImageContainers, emailIframeCsp, isOpenableLinkHref, plainTextToSafeHtml, proxyExternalResourcesOnNode, restrictDataUriResourcesOnNode, sanitizeEmailBodyForIframe, sanitizePlainTextRenderedHtml } from "@/lib/email-sanitization";
 import { gateLinkClick, linkCheckActive, linkText, resolveExternalLink } from "@/lib/plugin-hook-result";
 import { HELD_LINK_CSS, holdFrameLinks, releaseFrameLinks } from "@/lib/email-frame-links";
@@ -908,8 +909,17 @@ export function ConversationEmailBody({
 
         });
 
-        const sanitized = DOMPurify.sanitize(htmlContent, sanitizeConfig);
-        DOMPurify.removeHook('afterSanitizeAttributes');
+        // Outlook's Wingdings symbols, as in sanitizeEmailBodyForIframe.
+        const wingdings = mayContainWingdings(htmlContent);
+        if (wingdings) DOMPurify.addHook('afterSanitizeElements', convertWingdingsTextNode);
+
+        let sanitized: string;
+        try {
+          sanitized = DOMPurify.sanitize(htmlContent, sanitizeConfig);
+        } finally {
+          DOMPurify.removeHook('afterSanitizeAttributes');
+          if (wingdings) DOMPurify.removeHook('afterSanitizeElements', convertWingdingsTextNode);
+        }
 
         let finalHtml = sanitized;
         if (blockedExternalContent) {

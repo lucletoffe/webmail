@@ -233,7 +233,10 @@ export function emlPrintFields(message: ParsedEml, options: {
   /** Attached to a message reported as phishing: its links are off. */
   linksOff?: LinksOffText;
 }): MessagePrintFields {
-  const html = message.html ? sanitizeEmailHtml(message.html) : null;
+  // Outlook's Wingdings symbols converted once, as in the preview, then
+  // without <style> for the printout. Remote content is left to the print
+  // window's CSP (externalBlocked), as before.
+  const html = message.html ? sanitizeEmailHtml(sanitizeEmailBodyForIframe(message.html, false).html) : null;
   const plain = html === null;
   const bodyHtml = html !== null
     ? (options.linksOff ? turnOffLinks(html, options.linksOff) : html)

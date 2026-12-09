@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import { proxiedResourceUrl } from './remote-content-proxy';
+import { convertWingdingsTextNode, mayContainWingdings } from './wingdings';
 
 /**
  * Unified DOMPurify configuration for email content
@@ -192,6 +193,15 @@ export function sanitizeEmailBodyForIframe(
     // Re-apply the data:-URI allowlist DOMPurify skips on media tags.
     restrictDataUriResourcesOnNode(node);
   });
+  // Outlook's Wingdings symbols (the "J" smiley, list bullets) shown as the
+  // Unicode character, as nothing outside Windows has the font. Here and not
+  // in sanitizeEmailHtml: a reply quotes the original letter for its
+  // recipient, and a printout re-sanitizes this converted body. The pass
+  // must run once: its output can be read as Wingdings again (byte 0x9E
+  // gives "·", U+00B7, which is also byte 0xB7, a clock face).
+  if (mayContainWingdings(html)) {
+    DOMPurify.addHook('afterSanitizeElements', convertWingdingsTextNode);
+  }
 
   let clean: string;
   try {
