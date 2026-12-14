@@ -103,3 +103,57 @@ export async function reserveUndustMeetRoom(
     url: body.url,
   };
 }
+
+// ─── Reconnexion à Ops après un 401 (incident 14/12/2026) ────────────────
+//
+// Le cookie de session d'Ops (`_fractal_app_session`) n'a ni Expires ni
+// Max-Age : c'est un cookie de session du navigateur, perdu à chaque
+// redémarrage du navigateur alors que le webmail, lui, reste connecté. Le
+// premier clic sur « Générer un lien visio undust » de la journée répond
+// donc 401. Le parcours : le toast propose « Se reconnecter à Ops », qui
+// ouvre la page de connexion d'Ops dans un onglet ; quand l'utilisateur
+// revient sur le webmail, la réservation est relancée UNE fois, sans
+// second clic.
+
+/** Page de connexion d'Ops, sur la même origine que l'URL de réservation. */
+export function undustOpsLoginUrl(reserveUrl: string = UNDUST_MEET_RESERVE_URL): string {
+  return new URL("/login", reserveUrl).href;
+}
+
+/** Au-delà, un retour sur le webmail ne relance plus rien. */
+export const OPS_RECONNECT_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Suit un parcours de reconnexion : `arm()` au clic sur « Se reconnecter »,
+ * `left()` quand le webmail perd le focus ou est masqué, `returned()` quand
+ * il le retrouve. `returned()` vaut true une seule fois, seulement si le
+ * webmail a été quitté depuis le clic et dans la fenêtre de temps : un
+ * focus parasite (clic dans la page sans en sortir) ne relance rien.
+ */
+export function createOpsReconnectTracker(
+  now: () => number = Date.now,
+  windowMs: number = OPS_RECONNECT_WINDOW_MS
+) {
+  let armedAt: number | null = null;
+  let hasLeft = false;
+  return {
+    arm() {
+      armedAt = now();
+      hasLeft = false;
+    },
+    left() {
+      if (armedAt !== null) hasLeft = true;
+    },
+    returned(): boolean {
+      if (armedAt === null || !hasLeft) return false;
+      const fresh = now() - armedAt <= windowMs;
+      armedAt = null;
+      hasLeft = false;
+      return fresh;
+    },
+    cancel() {
+      armedAt = null;
+      hasLeft = false;
+    },
+  };
+}

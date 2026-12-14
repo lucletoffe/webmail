@@ -53,7 +53,7 @@ import { changesWhen, type EditorAttendee, type EventEditorState } from "@/lib/r
 import { PluginSlot } from "@/components/plugins/plugin-slot";
 import { linkCallback } from "@/lib/plugin-sandbox/slot-callbacks";
 import { useSettingsStore } from "@/stores/settings-store";
-import { isUndustMeetEnabled, reserveUndustMeetRoom, UndustMeetError } from "@/lib/undust-meet";
+import { createOpsReconnectTracker, isUndustMeetEnabled, reserveUndustMeetRoom, undustOpsLoginUrl, UndustMeetError } from "@/lib/undust-meet";
 import { endAfterEventLength, eventLengthMs } from "@/lib/calendar-event-length";
 import { cn, generateUUID } from "@/lib/utils";
 import { useFormatEventDate } from "@/hooks/use-format-event-date";
@@ -993,6 +993,10 @@ export function EventModal({
   // encore à `false` autoriserait un second fetch — le ref est mis à jour
   // SYNCHRONE et le barre immédiatement.
   const undustMeetInFlight = useRef(false);
+  // Parcours de reconnexion à Ops après un 401 (session Ops perdue au
+  // redémarrage du navigateur) : la réservation est relancée une fois au
+  // retour sur le webmail, voir createOpsReconnectTracker.
+  const opsReconnect = useRef(createOpsReconnectTracker());
 
   const handleAddAttendee = useCallback((p: { name: string; email: string }) => {
     setAttendees(prev => {
@@ -1064,15 +1068,17 @@ export function EventModal({
       }
     } catch (e) {
       if (e instanceof UndustMeetError && e.status === 401) {
-        // Session Ops expirée → l'utilisateur doit se reconnecter sur
-        // ops.undust.co ET revenir recliquer. Toast avec action cliquable
-        // qui ouvre ops.undust.co dans un nouvel onglet (le composant
-        // Toast ne prend qu'une `string` comme title ; l'URL vit dans un
-        // bouton d'action que l'utilisateur peut cliquer).
+        // Pas de session Ops dans ce navigateur (cookie de session perdu au
+        // redémarrage du navigateur). Le bouton du toast ouvre la connexion
+        // d'Ops dans un onglet ; au retour sur le webmail, la réservation
+        // repart d'elle-même (effet plus bas), sans second clic.
         toast.error(t("form.undust_meet_error_401"), {
           action: {
-            label: "ops.undust.co",
-            onClick: () => window.open("https://ops.undust.co", "_blank", "noopener,noreferrer"),
+            label: t("form.undust_meet_reconnect"),
+            onClick: () => {
+              opsReconnect.current.arm();
+              window.open(undustOpsLoginUrl(), "_blank", "noopener,noreferrer");
+            },
           },
         });
       } else {
@@ -1084,6 +1090,33 @@ export function EventModal({
       setGeneratingUndustMeet(false);
     }
   }, [title, userIsOrganizer, initialForm, meetingLinkLabel, meetingLinkLabels, seed, eventDescription, t]);
+
+  // Retour sur le webmail après « Se reconnecter à Ops » : une seule
+  // relance, et seulement si le champ « Lien de réunion » est encore vide
+  // (un lien collé entre-temps l'emporte).
+  const retryAfterOpsReconnect = useRef<() => void>(() => {});
+  retryAfterOpsReconnect.current = () => {
+    if (virtualLocation.trim()) return;
+    void handleGenerateUndustMeet();
+  };
+  useEffect(() => {
+    if (!undustMeetEnabled) return;
+    const tracker = opsReconnect.current;
+    const onLeave = () => tracker.left();
+    const onReturn = () => {
+      if (tracker.returned()) retryAfterOpsReconnect.current();
+    };
+    const onVisibility = () => (document.visibilityState === "hidden" ? onLeave() : onReturn());
+    window.addEventListener("blur", onLeave);
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", onLeave);
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onVisibility);
+      tracker.cancel();
+    };
+  }, [undustMeetEnabled]);
 
   const handleDismissUndustMeetPrompt = useCallback(() => {
     setShowUndustMeetPrompt(false);
