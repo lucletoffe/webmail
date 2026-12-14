@@ -13,9 +13,11 @@
 //     écrire dans l'événement d'agenda — c'est le hop ops qui route Luc
 //     authentifié en modo et un invité anonyme en guest sur le MÊME chemin.
 //
-// Un fetch échoue silencieusement si la session Pocket ID est expirée ou si
-// l'utilisateur n'est pas l'organizer : l'UI remonte une erreur utilisateur,
-// pas de retry automatique (une boucle sur 403 est inutile).
+// Un fetch échoue si l'utilisateur n'a pas de session Ops (401) ou n'est pas
+// l'organizer (403) : l'UI remonte une erreur utilisateur. Aucune relance sur
+// 403. Sur 401, une seule relance, et seulement après que l'utilisateur a
+// cliqué « Se reconnecter à Ops » puis est revenu sur le webmail (voir
+// createOpsReconnectTracker plus bas) ; jamais de boucle.
 
 const DEFAULT_URL = "https://ops.undust.co/api/calendar/meetings/reserve";
 
@@ -101,5 +103,56 @@ export async function reserveUndustMeetRoom(
     roomName: body.room_name,
     organizerEmail: body.organizer_email,
     url: body.url,
+  };
+}
+
+// ─── Reconnexion à Ops après un 401 ──────────────────────────────────────
+//
+// Le webmail et Ops ont des sessions distinctes : le webmail peut rester
+// connecté alors qu'Ops ne l'est plus. La réservation répond alors 401.
+// Le parcours : le toast propose « Se reconnecter à Ops », qui ouvre la
+// page de connexion d'Ops dans un onglet ; quand l'utilisateur revient sur
+// le webmail, la réservation est relancée UNE fois, sans second clic.
+
+/** Page de connexion d'Ops, sur la même origine que l'URL de réservation. */
+export function undustOpsLoginUrl(reserveUrl: string = UNDUST_MEET_RESERVE_URL): string {
+  return new URL("/login", reserveUrl).href;
+}
+
+/** Au-delà, un retour sur le webmail ne relance plus rien. */
+export const OPS_RECONNECT_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Suit un parcours de reconnexion : `arm()` au clic sur « Se reconnecter »,
+ * `left()` quand le webmail perd le focus ou est masqué, `returned()` quand
+ * il le retrouve. `returned()` vaut true une seule fois, seulement si le
+ * webmail a été quitté depuis le clic et dans la fenêtre de temps : un
+ * focus parasite (clic dans la page sans en sortir) ne relance rien.
+ */
+export function createOpsReconnectTracker(
+  now: () => number = Date.now,
+  windowMs: number = OPS_RECONNECT_WINDOW_MS
+) {
+  let armedAt: number | null = null;
+  let hasLeft = false;
+  return {
+    arm() {
+      armedAt = now();
+      hasLeft = false;
+    },
+    left() {
+      if (armedAt !== null) hasLeft = true;
+    },
+    returned(): boolean {
+      if (armedAt === null || !hasLeft) return false;
+      const fresh = now() - armedAt <= windowMs;
+      armedAt = null;
+      hasLeft = false;
+      return fresh;
+    },
+    cancel() {
+      armedAt = null;
+      hasLeft = false;
+    },
   };
 }
