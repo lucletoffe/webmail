@@ -5130,7 +5130,7 @@
       "undust_meet_prompt_yes": "Oui",
       "undust_meet_prompt_no": "Non",
       "undust_meet_error": "Impossible de générer le lien visio (code {code}).",
-      "undust_meet_error_401": "Pas de connexion à Ops dans ce navigateur (elle se perd quand le navigateur redémarre). Clique « Se reconnecter à Ops », connecte-toi, puis reviens ici : le lien se génère tout seul.",
+      "undust_meet_error_401": "Pas de connexion à Ops dans ce navigateur. Clique « Se reconnecter à Ops », connecte-toi, puis reviens ici : le lien se génère tout seul.",
       "undust_meet_reconnect": "Se reconnecter à Ops",
       "meeting_link_description_label": "Visio (navigateur, sans compte ni appli) :",
       "meeting_link_description_label_other": "Visio :",

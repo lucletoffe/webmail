@@ -993,10 +993,11 @@ export function EventModal({
   // encore à `false` autoriserait un second fetch — le ref est mis à jour
   // SYNCHRONE et le barre immédiatement.
   const undustMeetInFlight = useRef(false);
-  // Parcours de reconnexion à Ops après un 401 (session Ops perdue au
-  // redémarrage du navigateur) : la réservation est relancée une fois au
+  // Parcours de reconnexion à Ops après un 401 (pas de session Ops dans
+  // ce navigateur) : la réservation est relancée une fois au
   // retour sur le webmail, voir createOpsReconnectTracker.
-  const opsReconnect = useRef(createOpsReconnectTracker());
+  const opsReconnect = useRef<ReturnType<typeof createOpsReconnectTracker> | null>(null);
+  if (opsReconnect.current === null) opsReconnect.current = createOpsReconnectTracker();
 
   const handleAddAttendee = useCallback((p: { name: string; email: string }) => {
     setAttendees(prev => {
@@ -1068,15 +1069,15 @@ export function EventModal({
       }
     } catch (e) {
       if (e instanceof UndustMeetError && e.status === 401) {
-        // Pas de session Ops dans ce navigateur (cookie de session perdu au
-        // redémarrage du navigateur). Le bouton du toast ouvre la connexion
+        // Pas de session Ops dans ce navigateur.
+        // Le bouton du toast ouvre la connexion
         // d'Ops dans un onglet ; au retour sur le webmail, la réservation
         // repart d'elle-même (effet plus bas), sans second clic.
         toast.error(t("form.undust_meet_error_401"), {
           action: {
             label: t("form.undust_meet_reconnect"),
             onClick: () => {
-              opsReconnect.current.arm();
+              opsReconnect.current?.arm();
               window.open(undustOpsLoginUrl(), "_blank", "noopener,noreferrer");
             },
           },
@@ -1094,14 +1095,26 @@ export function EventModal({
   // Retour sur le webmail après « Se reconnecter à Ops » : une seule
   // relance, et seulement si le champ « Lien de réunion » est encore vide
   // (un lien collé entre-temps l'emporte).
+  // Mis à jour après chaque rendu (comme saveRef) : la relance lit le champ,
+  // le mode et la fonction de réservation à jour. Hors édition (retour au
+  // résumé par Échap, formulaire remis à zéro), rien n'est réservé, même si
+  // le bouton du toast, resté affiché, a réarmé le suivi.
   const retryAfterOpsReconnect = useRef<() => void>(() => {});
-  retryAfterOpsReconnect.current = () => {
-    if (virtualLocation.trim()) return;
-    void handleGenerateUndustMeet();
-  };
+  useLayoutEffect(() => {
+    retryAfterOpsReconnect.current = () => {
+      if (mode !== "edit" || virtualLocation.trim()) return;
+      void handleGenerateUndustMeet();
+    };
+  });
+  // Retour au résumé de l'événement (Échap) : le formulaire est remis à zéro,
+  // une reconnexion en attente ne doit plus y réserver de salle.
+  useEffect(() => {
+    if (mode !== "edit") opsReconnect.current?.cancel();
+  }, [mode]);
   useEffect(() => {
     if (!undustMeetEnabled) return;
     const tracker = opsReconnect.current;
+    if (!tracker) return;
     const onLeave = () => tracker.left();
     const onReturn = () => {
       if (tracker.returned()) retryAfterOpsReconnect.current();

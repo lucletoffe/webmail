@@ -5130,7 +5130,7 @@
       "undust_meet_prompt_yes": "Jah",
       "undust_meet_prompt_no": "Ei",
       "undust_meet_error": "Videolinki ei õnnestunud luua (kood {code}).",
-      "undust_meet_error_401": "Opsi seanss aegus. Logi Opsi sisse ja proovi uuesti:",
+      "undust_meet_error_401": "Not signed in to Ops in this browser. Click \"Sign in to Ops\", sign in, then come back here: the link is generated on its own.",
       "undust_meet_reconnect": "Sign in to Ops",
       "meeting_link_description_label": "Video call (browser, no account or app needed):",
       "meeting_link_description_label_other": "Video call:",

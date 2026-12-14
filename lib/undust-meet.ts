@@ -13,9 +13,11 @@
 //     écrire dans l'événement d'agenda — c'est le hop ops qui route Luc
 //     authentifié en modo et un invité anonyme en guest sur le MÊME chemin.
 //
-// Un fetch échoue silencieusement si la session Pocket ID est expirée ou si
-// l'utilisateur n'est pas l'organizer : l'UI remonte une erreur utilisateur,
-// pas de retry automatique (une boucle sur 403 est inutile).
+// Un fetch échoue si l'utilisateur n'a pas de session Ops (401) ou n'est pas
+// l'organizer (403) : l'UI remonte une erreur utilisateur. Aucune relance sur
+// 403. Sur 401, une seule relance, et seulement après que l'utilisateur a
+// cliqué « Se reconnecter à Ops » puis est revenu sur le webmail (voir
+// createOpsReconnectTracker plus bas) ; jamais de boucle.
 
 const DEFAULT_URL = "https://ops.undust.co/api/calendar/meetings/reserve";
 
@@ -104,16 +106,13 @@ export async function reserveUndustMeetRoom(
   };
 }
 
-// ─── Reconnexion à Ops après un 401 (incident 14/12/2026) ────────────────
+// ─── Reconnexion à Ops après un 401 ──────────────────────────────────────
 //
-// Le cookie de session d'Ops (`_fractal_app_session`) n'a ni Expires ni
-// Max-Age : c'est un cookie de session du navigateur, perdu à chaque
-// redémarrage du navigateur alors que le webmail, lui, reste connecté. Le
-// premier clic sur « Générer un lien visio undust » de la journée répond
-// donc 401. Le parcours : le toast propose « Se reconnecter à Ops », qui
-// ouvre la page de connexion d'Ops dans un onglet ; quand l'utilisateur
-// revient sur le webmail, la réservation est relancée UNE fois, sans
-// second clic.
+// Le webmail et Ops ont des sessions distinctes : le webmail peut rester
+// connecté alors qu'Ops ne l'est plus. La réservation répond alors 401.
+// Le parcours : le toast propose « Se reconnecter à Ops », qui ouvre la
+// page de connexion d'Ops dans un onglet ; quand l'utilisateur revient sur
+// le webmail, la réservation est relancée UNE fois, sans second clic.
 
 /** Page de connexion d'Ops, sur la même origine que l'URL de réservation. */
 export function undustOpsLoginUrl(reserveUrl: string = UNDUST_MEET_RESERVE_URL): string {
