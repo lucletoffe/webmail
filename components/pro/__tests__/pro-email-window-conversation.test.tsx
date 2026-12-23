@@ -41,31 +41,47 @@ vi.mock('@/components/keyboard-shortcuts-modal', () => ({
 function selectorStore<T extends object>(state: T) {
   const hook = (sel?: (s: T) => unknown) => (typeof sel === 'function' ? sel(state) : state);
   hook.getState = () => state;
+  // The real stores the email store loads subscribe to the mocked ones.
+  hook.subscribe = () => () => {};
   return hook;
 }
 
 vi.mock('@/stores/auth-store', () => ({
   useAuthStore: selectorStore({ client: null, activeAccountId: 'dso', getClientForAccount: () => undefined }),
 }));
-vi.mock('@/stores/email-store', () => ({
-  resolveEmailBlobContext: (_email: unknown, client: unknown) => ({ client }),
-  useEmailStore: selectorStore({
+// The window's folders: its account's Trash is what the conversation rule
+// (the real conversationScope) reads.
+const store = vi.hoisted(() => ({
+  state: {
     fetchEmailContent: async () => null,
     deleteEmail: async () => {},
     markAsRead: async () => {},
     toggleStar: async () => {},
     moveToMailbox: async () => {},
     setEmailKeywordsLocal: () => {},
-    mailboxes: [],
+    mailboxes: [] as unknown[],
+    accountMailboxes: {},
+    viewingAccountId: null,
+    selectedMailbox: 'inbox',
+    isUnifiedView: false,
+    unifiedRole: null,
     emails: [],
     selectedEmail: null,
-  }),
+  },
+}));
+vi.mock('@/stores/email-store', async (importOriginal) => ({
+  resolveEmailBlobContext: (_email: unknown, client: unknown) => ({ client }),
+  conversationScope: (await importOriginal<typeof import('@/stores/email-store')>()).conversationScope,
+  useEmailStore: selectorStore(store.state),
 }));
 vi.mock('@/stores/identity-store', () => ({
   useIdentityStore: selectorStore({ identities: [{ id: 'b', email: 'dso@example.org', name: 'Dso' }] }),
 }));
 const settings = vi.hoisted(() => ({ state: { singleKeyShortcuts: true, disableThreading: false } }));
-vi.mock('@/stores/settings-store', () => ({ useSettingsStore: selectorStore(settings.state) }));
+vi.mock('@/stores/settings-store', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/stores/settings-store')>(),
+  useSettingsStore: selectorStore(settings.state),
+}));
 vi.mock('@/stores/pro-tab-store', () => ({
   useProTabStore: selectorStore({ openComposeTab: () => {}, closeTab: () => {}, updateTabTitle: () => {} }),
 }));
@@ -88,12 +104,22 @@ const BODY = {
   attachments: [],
 };
 
-function makeClient() {
+// Thrown away (only in Trash): an old version of a draft and a reply. The
+// live draft is in Drafts.
+const OLD_DRAFT = { ...OLDER, id: 'old', mailboxIds: { trash: true }, keywords: { $draft: true, $seen: true }, receivedAt: '2026-10-21T09:00:00Z' };
+const BINNED = { ...OLDER, id: 'binned', mailboxIds: { trash: true }, receivedAt: '2026-10-21T10:00:00Z' };
+const LIVE_DRAFT = {
+  ...OLDER, id: 'live', mailboxIds: { drafts: true }, keywords: { $draft: true, $seen: true }, receivedAt: '2026-10-22T08:00:00Z',
+  from: [{ email: 'dso@example.org', name: 'Dso' }], to: [{ email: 'robin@example.org', name: 'Robin' }], subject: 'Re: Question about hiring plan',
+};
+
+function makeClient(members: Array<{ id: string }> = [NEWER, OLDER]) {
+  const full = (id: string) => ({ ...(members.find((e) => e.id === id) ?? NEWER), ...BODY });
   return {
-    getEmail: vi.fn(async (id: string) => (id === 'm1' ? { ...OLDER, ...BODY } : { ...NEWER, ...BODY })),
-    getThread: vi.fn(async () => ({ id: 't1', emailIds: ['m2', 'm1'] })),
+    getEmail: vi.fn(async (id: string) => (id === 'm1' ? { ...OLDER, ...BODY } : full(id))),
+    getThread: vi.fn(async () => ({ id: 't1', emailIds: members.map((e) => e.id) })),
     // Not in date order: the window sorts.
-    getSomeEmails: vi.fn(async () => [NEWER, OLDER]),
+    getSomeEmails: vi.fn(async () => members),
     markAsRead: vi.fn(async () => {}),
     getUsername: () => 'dso@example.org',
     getAccountId: () => 'a',
@@ -105,14 +131,16 @@ describe('a message window', () => {
     viewerProps.current = null;
     help.open = false;
     settings.state.disableThreading = false;
+    store.state.mailboxes = [];
   });
 
-  async function open() {
-    const client = makeClient();
+  async function open(members?: Array<{ id: string }>) {
+    const client = makeClient(members);
     const onOpenCompose = vi.fn(async (_data: Record<string, unknown>) => true);
-    render(<ProEmailView emailId="m1" client={client as never} clientAccountId="dso" onOpenCompose={onOpenCompose} onClose={vi.fn()} conversation />);
+    const onClose = vi.fn();
+    render(<ProEmailView emailId="m1" client={client as never} clientAccountId="dso" onOpenCompose={onOpenCompose} onClose={onClose} conversation />);
     await waitFor(() => expect(viewerProps.current?.email).toBeTruthy());
-    return { client, onOpenCompose };
+    return { client, onOpenCompose, onClose };
   }
 
   it('shows the whole conversation, oldest first', async () => {
@@ -120,6 +148,27 @@ describe('a message window', () => {
     await waitFor(() => expect((viewerProps.current?.mvConversation as Array<{ id: string }> | undefined)?.map((e) => e.id)).toEqual(['m1', 'm2']));
     expect(viewerProps.current?.conversationPane).toBe(true);
     expect(client.getThread).toHaveBeenCalledWith('t1', 'a');
+  });
+
+  it('leaves out what was thrown away and shows the live draft, which opens in the composer', async () => {
+    // The Trash of the account the message was read in (login dso, account a).
+    store.state.mailboxes = [
+      { id: 'inbox', name: 'Inbox', role: 'inbox', accountId: 'a' },
+      { id: 'drafts', name: 'Drafts', role: 'drafts', accountId: 'a' },
+      { id: 'trash', name: 'Trash', role: 'trash', accountId: 'a' },
+    ];
+    const { client, onOpenCompose, onClose } = await open([LIVE_DRAFT, BINNED, NEWER, OLD_DRAFT, OLDER]);
+    await waitFor(() => expect((viewerProps.current?.mvConversation as Array<{ id: string }> | undefined)?.map((e) => e.id)).toEqual(['m1', 'm2', 'live']));
+
+    await act(async () => {
+      await (viewerProps.current!.onEditConversationDraft as (e: unknown) => Promise<void>)(LIVE_DRAFT);
+    });
+    // Opened with its body, as the draft it is; the window stays on its message.
+    expect(client.getEmail).toHaveBeenCalledWith('live', 'a');
+    await waitFor(() => expect(onOpenCompose).toHaveBeenCalledTimes(1));
+    expect(onOpenCompose.mock.calls[0][0]).toMatchObject({ mode: 'compose', initialData: { draftId: 'live', to: 'robin@example.org' } });
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('keeps one message with "Show emails as individual messages"', async () => {

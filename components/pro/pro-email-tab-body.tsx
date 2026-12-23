@@ -730,10 +730,9 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
     });
   }, [client, email, identities, t]);
 
-  const handleEditDraft = useCallback(() => {
-    if (!email) return;
-
-    const { body, bodyText, plainTextMode } = getDraftComposerBody(email);
+  // A draft opens in the composer; `onOpened` once it is shown there.
+  const editDraft = useCallback((draft: Email, onOpened?: () => void) => {
+    const { body, bodyText, plainTextMode } = getDraftComposerBody(draft);
 
     // Preserve the identity the draft was composed with — match name + address
     // against the same list the composer renders, this login's identities
@@ -741,30 +740,30 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
     const composerIdentities = multiAccountIdentities.enabled
       ? multiAccountIdentities.allIdentities
       : identities;
-    const matchedIdentityId = findDraftIdentityIdForLogin(composerIdentities, email.from?.[0], localAccountId);
+    const matchedIdentityId = findDraftIdentityIdForLogin(composerIdentities, draft.from?.[0], localAccountId);
 
-    const draftSubject = email.subject && email.subject !== t('email_composer.no_subject') ? email.subject : '';
+    const draftSubject = draft.subject && draft.subject !== t('email_composer.no_subject') ? draft.subject : '';
     const addresses = (list: Email['to']) => (list ?? []).map((a) => a.email).filter(Boolean);
     openComposeTab({
       mode: 'compose',
-      title: email.subject || t('email_composer.new_message'),
+      title: draft.subject || t('email_composer.new_message'),
       initialData: {
-        to: email.to?.map((a) => a.email).filter(Boolean).join(', ') || '',
-        cc: email.cc?.map((a) => a.email).filter(Boolean).join(', ') || '',
-        bcc: email.bcc?.map((a) => a.email).filter(Boolean).join(', ') || '',
+        to: draft.to?.map((a) => a.email).filter(Boolean).join(', ') || '',
+        cc: draft.cc?.map((a) => a.email).filter(Boolean).join(', ') || '',
+        bcc: draft.bcc?.map((a) => a.email).filter(Boolean).join(', ') || '',
         // Drafts saved before #1189 stored an empty subject as the composer's
         // "(No Subject)" placeholder; reopen those with an empty field.
-        subject: email.subject && email.subject !== t('email_composer.no_subject') ? email.subject : '',
+        subject: draft.subject && draft.subject !== t('email_composer.no_subject') ? draft.subject : '',
         body,
         // Re-open in the format the draft was written in, as the classic
         // view does: without it the composer's setting decided.
         plainTextMode,
-        showCc: (email.cc?.length || 0) > 0,
-        showBcc: (email.bcc?.length || 0) > 0,
+        showCc: (draft.cc?.length || 0) > 0,
+        showBcc: (draft.bcc?.length || 0) > 0,
         selectedIdentityId: matchedIdentityId,
         subAddressTag: '',
         mode: 'compose',
-        draftId: email.id,
+        draftId: draft.id,
         // A draft in a shared or group folder is removed there when the
         // composer replaces, sends or discards it, through the login this
         // view names (see ComposerDraftData).
@@ -773,12 +772,17 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
         // The draft's already-uploaded parts - the classic path carries them
         // since #849; without this the Pro draft tab still opened the
         // composer without its files and the next save stripped them.
-        attachments: email.attachments,
-        priority: messagePriorityFromHeaders(email.headers),
-        classification: reopenedLabelChoice(email.headers, localAccountId),
+        attachments: draft.attachments,
+        priority: messagePriorityFromHeaders(draft.headers),
+        classification: reopenedLabelChoice(draft.headers, localAccountId),
       },
-    }, { to: addresses(email.to), cc: addresses(email.cc), subject: draftSubject, body: bodyText }, onClose);
-  }, [email, accountId, localAccountId, identities, multiAccountIdentities, openComposeTab, onClose, t]);
+    }, { to: addresses(draft.to), cc: addresses(draft.cc), subject: draftSubject, body: bodyText }, onOpened);
+  }, [accountId, localAccountId, identities, multiAccountIdentities, openComposeTab, t]);
+
+  // The message shown is the draft: this view gives way to the composer.
+  const handleEditDraft = useCallback(() => {
+    if (email) editDraft(email, onClose);
+  }, [email, editDraft, onClose]);
 
   return (
     <div className={cn("flex h-full flex-col bg-background", className)}>
@@ -803,6 +807,12 @@ export function ProEmailView({ emailId, client: clientOverride, clientAccountId,
           onForwardConversationEmail={conversationView ? async (e) => {
             const full = e.bodyValues ? e : await viewConversation.loadBody(e);
             forwardMessage(full ?? e);
+          } : undefined}
+          onEditConversationDraft={conversationView ? async (draft) => {
+            // The composer saves over the draft: never without its body. The
+            // message shown stays, as it does for a reply.
+            const full = draft.bodyValues ? draft : await viewConversation.loadBody(draft);
+            if (full) editDraft(full);
           } : undefined}
           blobSource={blobSource}
           isLoading={isLoading}

@@ -60,4 +60,26 @@ describe('thread sizes with the folder page', () => {
     await vi.waitFor(() => expect(client.getThreads).toHaveBeenCalled());
     await vi.waitFor(() => expect(useEmailStore.getState().threadEmailCounts.get('t1')).toBe(2));
   });
+
+  it('asks for the counts as the conversations show them, Trash on screen or not', async () => {
+    // A client that leaves out what was thrown away (only in Trash).
+    const client = Object.assign(makeClient(undefined), {
+      getShownThreadCounts: vi.fn(async (_ids: string[], _account?: string, options?: { inTrash?: boolean }) =>
+        (options?.inTrash ? { t1: 2, t2: 1 } : { t1: 1, t2: 1 })),
+    });
+    connect(client);
+
+    await useEmailStore.getState().fetchEmails(client, 'inbox');
+    await vi.waitFor(() => expect(useEmailStore.getState().threadEmailCounts.get('t1')).toBe(1));
+    expect(client.getShownThreadCounts).toHaveBeenCalledWith(['t1', 't2'], undefined, { inTrash: false });
+    expect(client.getThreads).not.toHaveBeenCalled();
+
+    useEmailStore.setState({
+      selectedMailbox: 'trash', threadEmailCounts: new Map(),
+      mailboxes: [...useEmailStore.getState().mailboxes, { id: 'trash', name: 'Trash', role: 'trash', totalEmails: 2, unreadEmails: 0 } as Mailbox],
+    });
+    await useEmailStore.getState().fetchThreadEmailCounts(client);
+    expect(client.getShownThreadCounts).toHaveBeenLastCalledWith(['t1', 't2'], undefined, { inTrash: true });
+    expect(useEmailStore.getState().threadEmailCounts.get('t1')).toBe(2);
+  });
 });

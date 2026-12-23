@@ -360,6 +360,11 @@ export interface EmailViewerProps {
    * marked Draft, with Edit and Discard, in place of the quick reply box.
    */
   replyDraft?: { preview?: string; onEdit: () => void; onDiscard: () => void } | null;
+  /**
+   * A live draft of the conversation (one in Drafts, not thrown away) was
+   * clicked: it opens in the composer. Its card is marked Draft.
+   */
+  onEditConversationDraft?: (email: Email) => void;
   onEditDraft?: () => void;
   /** In Sent: a new message filled in as this one went out (#1781). */
   onEditAsNew?: () => void;
@@ -854,7 +859,8 @@ function conversationFullDate(date: Date | string, timeFormat: '12h' | '24h'): s
  * "the newest".
  */
 export function conversationOpenPlan(conversation: Email[], openId: string): { expanded: string[]; foldOpen: boolean; newestId: string | null } {
-  const expanded = conversation.filter((e) => e.id !== openId && !e.keywords?.$seen).map((e) => e.id);
+  // A draft opens in the composer, never unfolded (and so never read).
+  const expanded = conversation.filter((e) => e.id !== openId && !e.keywords?.$seen && !e.keywords?.$draft).map((e) => e.id);
   const open = conversation.find((e) => e.id === openId);
   const candidates = conversation.filter((e) => !e.keywords?.$draft && !e.isScheduled && !e.sentEcho);
   const newest = candidates[candidates.length - 1];
@@ -896,22 +902,28 @@ function ConversationDate({ date, timeFormat, variant, className }: { date: stri
 
 /**
  * One message of a Mountain View conversation, folded to its sender, date and
- * snippet. Clicking it unfolds the message in place.
+ * snippet. Clicking it unfolds the message in place; a draft opens in the
+ * composer instead.
  */
-function MvConversationCard({ email, onOpen, timeFormat, compact, shortDates }: { email: Email; onOpen?: (email: Email) => void; timeFormat: '12h' | '24h'; compact?: boolean; shortDates?: boolean }) {
+function MvConversationCard({ email, onOpen, onEditDraft, timeFormat, compact, shortDates }: { email: Email; onOpen?: (email: Email) => void; onEditDraft?: (email: Email) => void; timeFormat: '12h' | '24h'; compact?: boolean; shortDates?: boolean }) {
   const tSidebar = useTranslations('sidebar');
+  const tList = useTranslations('email_list');
+  // A live draft (the conversation leaves the thrown-away ones out): marked
+  // Draft, as the phone's conversation marks it, and opened in the composer.
+  const draft = !!email.keywords?.$draft;
   // A plugin may show another sender than From (onSenderResolve, #633).
   const pluginSender = usePluginSender(email);
   const sender = pluginSender ?? email.from?.[0];
   const senderWarning = useSenderWarning(email);
   // A brand logo vouches for From's domain, not for a sender a plugin shows.
   const brandDomain = useBrandDomain(pluginSender ? undefined : email);
-  const unread = !email.keywords?.$seen;
+  const unread = !email.keywords?.$seen && !draft;
   return (
     <button
       type="button"
-      onClick={() => onOpen?.(email)}
+      onClick={() => (draft && onEditDraft ? onEditDraft(email) : onOpen?.(email))}
       data-mv-conversation-card=""
+      data-conversation-draft={draft ? "" : undefined}
       data-plugin-list-avoid=""
       data-email-id={email.id}
       className={cn("w-full flex items-start py-3 border-t border-border text-start hover:bg-muted/40 transition-colors", compact ? "gap-3 px-4" : "gap-4 px-6")}
@@ -922,6 +934,11 @@ function MvConversationCard({ email, onOpen, timeFormat, compact, shortDates }: 
           <span dir="auto" className={cn("text-sm truncate", unread ? "font-bold" : "font-semibold")}>
             {sender?.name || sender?.email || ''}
           </span>
+          {draft && (
+            <span data-testid="conversation-draft-label" className="text-xs font-medium text-destructive shrink-0">
+              {tList('draft')}
+            </span>
+          )}
           {email.isScheduled && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.6875rem] font-medium bg-primary/10 text-primary shrink-0">
               <CalendarClock className="w-3 h-3" />
@@ -1166,12 +1183,14 @@ export function MvExpandedConversationCard({
  * run of folded messages before it shows only its first and last message
  * around a count, as Gmail does, and the count unfolds the rest.
  */
-export function MvConversationRun({ emails, onOpen, timeFormat, collapseLongRun, expandedIds, renderExpanded, compact, shortDates }: {
+export function MvConversationRun({ emails, onOpen, onEditDraft, timeFormat, collapseLongRun, expandedIds, renderExpanded, compact, shortDates }: {
   emails: Email[];
   compact?: boolean;
   shortDates?: boolean;
   /** A folded message was clicked. */
   onOpen?: (email: Email) => void;
+  /** A draft's card was clicked. */
+  onEditDraft?: (email: Email) => void;
   timeFormat: '12h' | '24h';
   collapseLongRun?: boolean;
   expandedIds?: ReadonlySet<string>;
@@ -1182,12 +1201,12 @@ export function MvConversationRun({ emails, onOpen, timeFormat, collapseLongRun,
   // Team notes sit after the message they follow, and never fold away.
   const hasNotesAfter = useHasNotesAfter();
   if (emails.length === 0) return null;
-  const isExpanded = (e: Email) => !!renderExpanded && !!expandedIds?.has(e.id);
+  const isExpanded = (e: Email) => !!renderExpanded && !!expandedIds?.has(e.id) && !(onEditDraft && e.keywords?.$draft);
   const renderOne = (e: Email) => (
     <Fragment key={e.id}>
       {isExpanded(e)
         ? renderExpanded!(e)
-        : <MvConversationCard email={e} onOpen={onOpen} timeFormat={timeFormat} compact={compact} shortDates={shortDates} />}
+        : <MvConversationCard email={e} onOpen={onOpen} onEditDraft={onEditDraft} timeFormat={timeFormat} compact={compact} shortDates={shortDates} />}
       <NotesAfter emailId={e.id} />
     </Fragment>
   );
@@ -1552,6 +1571,7 @@ export function EmailViewer({
   mvInlineComposer,
   replyComposerOpen,
   replyDraft,
+  onEditConversationDraft,
   onEditDraft,
   onEditAsNew,
   onCancelScheduledForEdit,
@@ -5610,7 +5630,7 @@ export function EmailViewer({
       {/* Mountain View: the conversation's earlier messages, folded. */}
       {mvBefore.length > 0 && (
         <div className="bg-background" data-mv-conversation-before="">
-          <MvConversationRun emails={mvBefore} onOpen={toggleMvExpanded} expandedIds={mvExpandedIds} renderExpanded={renderMvExpanded} timeFormat={timeFormat} compact={mvMobileViewer} shortDates={!mvViewer} collapseLongRun />
+          <MvConversationRun emails={mvBefore} onOpen={toggleMvExpanded} onEditDraft={onEditConversationDraft} expandedIds={mvExpandedIds} renderExpanded={renderMvExpanded} timeFormat={timeFormat} compact={mvMobileViewer} shortDates={!mvViewer} collapseLongRun />
         </div>
       )}
 
@@ -6233,7 +6253,7 @@ export function EmailViewer({
           {/* Mountain View: the conversation's later messages, folded. */}
           {mvAfter.length > 0 && (
             <div className="mt-4 border-b border-border bg-background" data-mv-conversation-after="">
-              <MvConversationRun emails={mvAfter} onOpen={toggleMvExpanded} expandedIds={mvExpandedIds} renderExpanded={renderMvExpanded} timeFormat={timeFormat} compact={mvMobileViewer} shortDates={!mvViewer} />
+              <MvConversationRun emails={mvAfter} onOpen={toggleMvExpanded} onEditDraft={onEditConversationDraft} expandedIds={mvExpandedIds} renderExpanded={renderMvExpanded} timeFormat={timeFormat} compact={mvMobileViewer} shortDates={!mvViewer} />
             </div>
           )}
 

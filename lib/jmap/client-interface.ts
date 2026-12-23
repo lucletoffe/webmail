@@ -308,8 +308,9 @@ export interface IJMAPClient {
   // `state` is the Email collection state the page was read at (RFC 8620
   // §5.1), when the client reports it; the store uses it for Email/changes.
   /**
-   * A page of a view. `threadCounts` (message count per thread id) comes with
-   * the page when the server answers the Thread/get chained onto it.
+   * A page of a view. `threadCounts` (message count per thread id, what was
+   * thrown away left out outside Trash) comes with the page when the server
+   * answers the calls chained onto it.
    */
   getEmails(mailboxId?: string, accountId?: string, limit?: number, position?: number, hasKeyword?: string, pinnedFirst?: boolean, extraFilter?: Record<string, unknown>, order?: SortLevel[]): Promise<{ emails: Email[]; hasMore: boolean; total: number; state?: string; threadCounts?: Record<string, number>; draftThreads?: Record<string, string> }>;
   /** Draft id -> thread id for the account's drafts (#1798). */
@@ -462,6 +463,11 @@ export interface IJMAPClient {
   // ── Threads ───────────────────────────────────────────────────
   getThread(threadId: string, accountId?: string): Promise<Thread | null>;
   getThreads(threadIds: string[], accountId?: string): Promise<Thread[]>;
+  /**
+   * Message counts per thread id as the conversations show them: what was
+   * thrown away (only in Trash) is not counted unless Trash is on screen.
+   */
+  getShownThreadCounts?(threadIds: string[], accountId?: string, options?: { inTrash?: boolean }): Promise<Record<string, number>>;
   /** `newest`: only that many of the thread's newest messages are fetched (Thread/get lists them oldest first). */
   getThreadEmails(threadId: string, accountId?: string, options?: { newest?: number }): Promise<Email[]>;
 

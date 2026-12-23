@@ -66,6 +66,7 @@ import { attachmentParts, HTML_PART_ID, relatedBodyStructure, repointAttachments
 import { addBodyMediaToAttachments } from "./body-media-attachments";
 import { isThreadingMessageId } from "@/lib/email-threading";
 import { isOnlyInMailboxes } from "@/lib/reply-drafts";
+import { shownThreadCounts } from "@/lib/conversation-members";
 import { HiddenFolderRegistry, splitHiddenFolders } from "@/lib/team-mailboxes/hidden-folders";
 
 // Cap for the follow-up Email/get issued when a displayed body part comes
@@ -1036,18 +1037,29 @@ const BLOB_CAPABILITY = "urn:ietf:params:jmap:blob";
 const BLOB_BATCH_BYTES = 4 * 1024 * 1024;
 /** The largest contact photo Stalwart 1.0 takes by default (maxMediaSize). */
 const BLOB_LARGE_BYTES = 2 * 1024 * 1024;
+/** The Trash folders a list request's "draftTrash" call named; null when it brought none. */
+function trashIdsFrom(methodResponses: unknown[] | undefined): Set<string> | null {
+  const trash = methodResponses?.find((r) => Array.isArray(r) && r[2] === "draftTrash") as [string, { ids?: unknown }] | undefined;
+  return trash?.[0] === "Mailbox/query" && Array.isArray(trash[1]?.ids) ? new Set(trash[1].ids as string[]) : null;
+}
+
 /**
- * Message counts per thread id from the Thread/get chained onto a list
- * request; undefined when the server did not answer it (one that cannot
- * resolve a wildcard back-reference fails just that call).
+ * The page's conversation sizes from the Thread/get chained onto a list
+ * request, as the conversations show them: a message thrown away (only in
+ * Trash) is not counted outside Trash. Undefined when the threads, their
+ * members or the Trash could not be read (a server that cannot resolve a
+ * wildcard back-reference, or a request too large for it, fails just that
+ * call), so the caller asks again in smaller requests.
  */
-function threadCountsFrom(methodResponse: unknown): Record<string, number> | undefined {
-  if (!Array.isArray(methodResponse) || methodResponse[0] !== "Thread/get") return undefined;
-  const list = (methodResponse[1] as { list?: Thread[] } | undefined)?.list;
-  if (!Array.isArray(list)) return undefined;
-  const counts: Record<string, number> = {};
-  for (const thread of list) counts[thread.id] = thread.emailIds?.length ?? 0;
-  return counts;
+function shownThreadCountsFrom(methodResponses: unknown[] | undefined, mailboxId: string | undefined): Record<string, number> | undefined {
+  const threads = methodResponses?.[2];
+  if (!Array.isArray(threads) || threads[0] !== "Thread/get") return undefined;
+  const list = (threads[1] as { list?: Thread[] } | undefined)?.list;
+  const members = methodResponses?.find((r) => Array.isArray(r) && r[2] === "threadMembers") as [string, { list?: Email[] }] | undefined;
+  const trashIds = trashIdsFrom(methodResponses);
+  if (!Array.isArray(list) || members?.[0] !== "Email/get" || !Array.isArray(members[1]?.list) || !trashIds) return undefined;
+  const byId = new Map(members[1].list.map((e) => [e.id, e] as const));
+  return shownThreadCounts(list, byId, { trashIds, inTrash: !!mailboxId && trashIds.has(mailboxId) });
 }
 
 /**
@@ -1065,8 +1077,7 @@ function draftThreadsFrom(methodResponses: unknown[] | undefined): Record<string
   if (!answer || answer[0] !== "Email/get" || !Array.isArray(answer[1]?.list)) return undefined;
   // A draft thrown away keeps $draft in Trash (#1950). A server that can't
   // name its Trash leaves them all in, as before.
-  const trash = methodResponses?.find((r) => Array.isArray(r) && r[2] === "draftTrash") as [string, { ids?: unknown }] | undefined;
-  const trashIds = new Set(trash?.[0] === "Mailbox/query" && Array.isArray(trash[1]?.ids) ? trash[1].ids as string[] : []);
+  const trashIds = trashIdsFrom(methodResponses) ?? new Set<string>();
   const threads: Record<string, string> = {};
   for (const draft of answer[1].list) {
     if (typeof draft.id !== "string" || typeof draft.threadId !== "string") continue;
@@ -1092,6 +1103,15 @@ function draftThreadCalls(accountId: string): JMAPMethodCall[] {
     }, "draftThreads"],
     ["Mailbox/query", { accountId, filter: { role: "trash" } }, "draftTrash"],
   ];
+}
+
+/** The folders and keywords of every member of the page's conversations, off its Thread/get. */
+function threadMembersCall(accountId: string): JMAPMethodCall {
+  return ["Email/get", {
+    accountId,
+    "#ids": { resultOf: "2", name: "Thread/get", path: "/list/*/emailIds" },
+    properties: ["mailboxIds", "keywords"],
+  }, "threadMembers"];
 }
 
 function computeHasMore(position: number, emailCount: number, total: number, limit: number): boolean {
@@ -3391,6 +3411,10 @@ export class JMAPClient implements IJMAPClient {
     // The drafts' conversations ride along only where the server takes the
     // calls: the list, the drafts' three and the sort probe's.
     const withDraftThreads = this.getMaxCallsInRequest() >= 6 + (rider?.calls.length ?? 0);
+    // And the conversations' members' folders, to leave out of the counts
+    // what was thrown away (only in Trash): one call more, off the Trash the
+    // drafts' calls name.
+    const withThreadMembers = withDraftThreads && this.getMaxCallsInRequest() >= 7 + (rider?.calls.length ?? 0);
     const query = (sort: ReturnType<typeof buildEmailSort>, extra: JMAPMethodCall[] = []) => this.request([
       ["Email/query", {
         accountId: targetAccountId,
@@ -3416,6 +3440,7 @@ export class JMAPClient implements IJMAPClient {
       // "Draft" marker (#1798): one keyword query for the whole page, its
       // size bounded by the number of drafts, in the same round trip.
       ...(withDraftThreads ? draftThreadCalls(targetAccountId) : []),
+      ...(withThreadMembers ? [threadMembersCall(targetAccountId)] : []),
       ...extra,
     ]);
 
@@ -3480,7 +3505,9 @@ export class JMAPClient implements IJMAPClient {
       const state = typeof getResponse.state === 'string' ? getResponse.state : undefined;
       return {
         emails, hasMore, total, state,
-        threadCounts: threadCountsFrom(response.methodResponses?.[2]),
+        threadCounts: withThreadMembers
+          ? shownThreadCountsFrom(response.methodResponses, mailboxId)
+          : undefined,
         draftThreads: draftThreadsFrom(response.methodResponses),
       };
     }
@@ -5483,6 +5510,36 @@ export class JMAPClient implements IJMAPClient {
       console.error('Failed to get threads:', error);
       return [];
     }
+  }
+
+  /**
+   * Message counts per thread id as the conversations show them, in requests
+   * the server takes: a message thrown away (only in Trash) is not counted,
+   * unless Trash is on screen (`inTrash`).
+   */
+  async getShownThreadCounts(threadIds: string[], accountId?: string, options: { inTrash?: boolean } = {}): Promise<Record<string, number>> {
+    const targetAccountId = accountId || this.accountId;
+    const threads: Thread[] = [];
+    // The Trash rides along with the first Thread/get.
+    let trashIds = new Set<string>();
+    for (const [i, batchIds] of batched(threadIds, this.getMaxObjectsInGet()).entries()) {
+      const response = await this.request([
+        ["Thread/get", { accountId: targetAccountId, ids: batchIds }, "0"],
+        ...(i === 0 ? [["Mailbox/query", { accountId: targetAccountId, filter: { role: "trash" } }, "draftTrash"] as JMAPMethodCall] : []),
+      ]);
+      const answer = response.methodResponses?.find((r) => r[0] === "Thread/get");
+      if (answer) threads.push(...((answer[1].list || []) as Thread[]));
+      if (i === 0) trashIds = trashIdsFrom(response.methodResponses) ?? trashIds;
+    }
+    const members = new Map<string, Email>();
+    for (const batchIds of batched(threads.flatMap((t) => t.emailIds ?? []), this.getMaxObjectsInGet())) {
+      const answer = await this.request([
+        ["Email/get", { accountId: targetAccountId, ids: batchIds, properties: ["mailboxIds", "keywords"] }, "0"],
+      ]);
+      if (answer.methodResponses?.[0]?.[0] !== "Email/get") continue;
+      for (const e of (answer.methodResponses[0][1].list || []) as Email[]) members.set(e.id, e);
+    }
+    return shownThreadCounts(threads, members, { trashIds, inTrash: options.inTrash });
   }
 
   async getThreadEmails(threadId: string, accountId?: string, options?: { newest?: number }): Promise<Email[]> {

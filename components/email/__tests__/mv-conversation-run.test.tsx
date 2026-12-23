@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import type { Email } from '@/lib/jmap/types';
-import { MvConversationRun } from '../email-viewer';
+import { MvConversationRun, conversationOpenPlan } from '../email-viewer';
 
 const mail = (n: number): Email => ({
   id: `m${n}`,
@@ -36,5 +36,33 @@ describe('MvConversationRun', () => {
 
     fireEvent.click(screen.getByText('Sender 2'));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'm2' }));
+  });
+
+  // A live draft of the conversation (the thrown-away ones never get here)
+  // is marked Draft and opens in the composer, never unfolded in place.
+  it('marks a draft and opens it in the composer', () => {
+    const draft = { ...mail(3), id: 'd', keywords: { $draft: true }, from: [{ name: 'Me', email: 'me@example.com' }] } as Email;
+    const onOpen = vi.fn();
+    const onEditDraft = vi.fn();
+    const { container } = render(
+      <MvConversationRun emails={[mail(1), draft]} timeFormat="24h" onOpen={onOpen} onEditDraft={onEditDraft}
+        expandedIds={new Set(['d'])} renderExpanded={() => <div data-testid="unfolded" />} />,
+    );
+    expect(cards(container)).toEqual(['m1', 'd']);
+    expect(screen.queryByTestId('unfolded')).toBeNull();
+    expect(screen.getAllByTestId('conversation-draft-label')).toHaveLength(1);
+    expect(container.querySelector('[data-conversation-draft]')!.getAttribute('data-email-id')).toBe('d');
+
+    fireEvent.click(screen.getByText('Me'));
+    expect(onEditDraft).toHaveBeenCalledWith(expect.objectContaining({ id: 'd' }));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
+describe('conversationOpenPlan', () => {
+  it('never unfolds a draft, read or not', () => {
+    const draft = { ...mail(3), id: 'd', keywords: { $draft: true } } as Email;
+    const unread = { ...mail(2), keywords: {} } as Email;
+    expect(conversationOpenPlan([mail(1), unread, draft], 'm1').expanded).toEqual(['m2']);
   });
 });
