@@ -1609,6 +1609,13 @@ function handleCoreEcho(args: MethodArgs, callId: string): MethodResult {
   return ['Core/echo', args, callId];
 }
 
+/** The folders with the role asked for (filter.role), the only filter the app sends. */
+function handleMailboxQuery(args: MethodArgs, callId: string): MethodResult {
+  const role = (args.filter as { role?: string } | undefined)?.role;
+  const ids = mailboxes.filter((mb) => role === undefined || mb.role === role).map((mb) => mb.id);
+  return ['Mailbox/query', { accountId: ACCOUNT_ID, queryState: nextState(), canCalculateChanges: false, position: 0, ids, total: ids.length }, callId];
+}
+
 function handleMailboxGet(_args: MethodArgs, callId: string): MethodResult {
   recomputeMailboxCounts();
   return ['Mailbox/get', { accountId: ACCOUNT_ID, state: nextState(), list: mailboxes, notFound: [] }, callId];
@@ -2565,6 +2572,7 @@ function handleUnknown(method: string, _args: MethodArgs, callId: string): Metho
 const METHOD_HANDLERS: Record<string, MethodHandler> = {
   'Core/echo': handleCoreEcho,
   'Mailbox/get': handleMailboxGet,
+  'Mailbox/query': handleMailboxQuery,
   'Mailbox/set': handleMailboxSet,
   'Email/query': handleEmailQuery,
   'Email/get': handleEmailGet,
@@ -2660,22 +2668,31 @@ const METHOD_HANDLERS: Record<string, MethodHandler> = {
 // Resolve back-references between method calls
 // ---------------------------------------------------------------------------
 
-/** A JSON pointer with "*" wildcard steps, as JMAP result references use. */
+/**
+ * A JSON pointer with "*" wildcard steps, as JMAP result references use.
+ * After a "*", an array a step reaches is added item by item, not as one
+ * item (RFC 8620 §3.7): the emailIds of every thread of a Thread/get
+ * make one list of ids.
+ */
 function resolvePointer(value: unknown, path: string): unknown {
   const steps = path.replace(/^\//, '').split('/').filter((step) => step.length > 0);
   let current: unknown[] = [value];
+  let wildcard = false;
   for (const step of steps) {
     const next: unknown[] = [];
     for (const item of current) {
       if (step === '*') {
         if (Array.isArray(item)) next.push(...item);
       } else if (item && typeof item === 'object') {
-        next.push((item as Record<string, unknown>)[step]);
+        const reached = (item as Record<string, unknown>)[step];
+        if (wildcard && Array.isArray(reached)) next.push(...reached);
+        else next.push(reached);
       }
     }
+    if (step === '*') wildcard = true;
     current = next;
   }
-  return steps.includes('*') ? current : current[0];
+  return wildcard ? current : current[0];
 }
 
 function resolveBackReferences(

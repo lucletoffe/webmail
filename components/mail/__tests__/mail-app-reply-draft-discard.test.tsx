@@ -54,7 +54,8 @@ vi.mock('@/components/email/email-viewer', () => ({
     </div>
   ),
 }));
-vi.mock('@/lib/reply-drafts', () => ({
+vi.mock('@/lib/reply-drafts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/reply-drafts')>()),
   threadDrafts: async () => server.drafts,
   findReplyDraft: async (drafts: unknown[]) => drafts[0] ?? null,
 }));

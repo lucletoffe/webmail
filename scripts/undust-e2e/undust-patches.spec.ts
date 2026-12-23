@@ -527,3 +527,94 @@ test("on a phone, each draft of a conversation is marked Draft", async ({ page }
     await shot(page, "phone-conversation-drafts");
   });
 });
+
+/**
+ * "Sprint priorities for next week" (thread-013) as an agent's replaced draft
+ * leaves a conversation: the older reply (email-026) is an old version of a
+ * draft, thrown away into Trash and still marked $draft; our own reply
+ * (email-027) is the live draft, in Drafts. Then the messages go back.
+ */
+async function withThrownAwayDraft(page: Page, run: () => Promise<void>) {
+  const set = (update: Record<string, unknown>) => page.request.post("/api/dev-jmap/api", {
+    data: { using: ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"], methodCalls: [["Email/set", { accountId: "dev-account-001", update }, "0"]] },
+  });
+  await set({
+    "email-026": { mailboxIds: { "mb-trash": true }, keywords: { $seen: true, $draft: true } },
+    "email-027": { mailboxIds: { "mb-drafts": true }, keywords: { $draft: true } },
+  });
+  try {
+    await run();
+  } finally {
+    await set({
+      "email-026": { mailboxIds: { "mb-inbox": true }, keywords: {} },
+      "email-027": { mailboxIds: { "mb-sent": true }, keywords: { $seen: true } },
+    });
+  }
+}
+
+const sprintRow = (page: Page) =>
+  page.locator('[data-tour="email-list"] [role="row"]', { hasText: "Sprint priorities for next week" }).first();
+
+test("a conversation counts and shows what it holds outside Trash, with its live draft marked and editable", async ({ page }) => {
+  await withThrownAwayDraft(page, async () => {
+    await signIn(page);
+    const row = sprintRow(page);
+    // Three on the server; the one thrown away into Trash is not counted.
+    await expect(row.locator('[title="2 messages in this conversation"]')).toBeVisible();
+    await expect(row.locator('[title="3 messages in this conversation"]')).toHaveCount(0);
+
+    await row.click();
+    // The reading pane's conversation: the received message and the live
+    // draft, marked Draft; nothing of the version thrown away.
+    const draftCard = page.locator('[data-mv-conversation-card][data-email-id="email-027"]');
+    await expect(draftCard).toBeVisible();
+    await expect(draftCard.getByTestId("conversation-draft-label")).toHaveText(/draft/i);
+    await expect(page.locator('[data-email-id="email-026"]')).toHaveCount(0);
+    await shot(page, "desktop-conversation-live-draft");
+
+    // The draft opens in the composer (a text draft: the plain-text editor).
+    await draftCard.click();
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/10:30 works/);
+  });
+});
+
+test("on a phone, a draft thrown away into Trash is no draft of the conversation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await withThrownAwayDraft(page, async () => {
+    await signIn(page);
+    await sprintRow(page).click();
+    await expect(page.locator('[data-thread-email-id]')).toHaveCount(2);
+    await expect(page.locator('[data-thread-email-id="email-026"]')).toHaveCount(0);
+    await expect(page.getByTestId("conversation-draft-label")).toHaveCount(1);
+    await expect(page.getByText(/^2 messages$/i).first()).toBeVisible();
+    await shot(page, "phone-conversation-no-trash");
+  });
+});
+
+test("a row's hover actions leave its count, its marks and its time readable in a narrow list", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await signIn(page);
+  const row = sprintRow(page);
+  await row.hover();
+  const strip = row.locator("[data-hover-strip]");
+  await expect(strip.getByTestId("hover-action-delete")).toBeVisible();
+  const header = row.locator("[data-row-header]");
+  const [stripBox, headerBox, rowBox] = await Promise.all([strip.boundingBox(), header.boundingBox(), row.boundingBox()]);
+  // The actions start under the line of the sender, the count and the time.
+  expect(stripBox!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height - 1);
+  // Each mark of that line is still the element under its own centre.
+  const marks = header.locator('[title$="in this conversation"], svg, time, span.tabular-nums');
+  const count = await marks.count();
+  expect(count).toBeGreaterThan(1);
+  for (let i = 0; i < count; i++) {
+    const mark = marks.nth(i);
+    if (!(await mark.isVisible())) continue;
+    const covered = await mark.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return !(hit && (el === hit || el.contains(hit) || hit.contains(el)));
+    });
+    expect(covered, `mark ${i} of the row's first line is covered`).toBe(false);
+  }
+  if (process.env.UNDUST_E2E_SHOTS) await page.screenshot({ path: `${process.env.UNDUST_E2E_SHOTS}/hover-actions-narrow.png`, clip: rowBox ?? undefined });
+});

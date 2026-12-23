@@ -48,6 +48,7 @@ import { isArchiveActionEnabled } from "@/lib/archive-gate";
 import { getOutboxHooks } from "@/lib/offline/outbox-hooks";
 import { isAppLockOn } from "@/lib/app-lock/state";
 import { isOnlyInMailboxes } from "@/lib/reply-drafts";
+import { shownMembers, type ConversationScope } from "@/lib/conversation-members";
 import { useOfflineStore } from "@/lib/offline/state";
 import {
   READ_FILTER, UNREAD_FILTER, andFilters, unreadSectionSize, isUnreadFirstView, mergeUnreadSection,
@@ -3805,6 +3806,24 @@ export function viewedFolder(
 ): { role?: string | null } | undefined {
   return mailboxes.find(m => m.id === view.selectedMailbox)
     ?? (view.isUnifiedView && view.unifiedRole ? { role: view.unifiedRole } : undefined);
+}
+
+/**
+ * What a conversation opened on `open` shows of the folders on screen (see
+ * lib/conversation-members): what was thrown away only while Trash is on
+ * screen or the message opened is itself in Trash alone.
+ */
+export function conversationScope(
+  state: Parameters<typeof trashOnScreen>[0],
+  open?: Pick<Email, 'mailboxIds'> | null,
+): ConversationScope {
+  const trashIds = new Set(mailboxesInView(state).filter((mb) => mb.role === 'trash').map((mb) => mb.id));
+  return { trashIds, inTrash: trashOnScreen(state) || (!!open && isOnlyInMailboxes(open.mailboxIds, trashIds)) };
+}
+
+/** Whether the list on screen is a Trash (a folder, or the unified "All Trash"). */
+export function trashOnScreen(state: Pick<EmailStore, 'viewingAccountId' | 'accountMailboxes' | 'mailboxes' | 'selectedMailbox' | 'isUnifiedView' | 'unifiedRole'>): boolean {
+  return viewedFolder(mailboxesInView(state), state)?.role === 'trash';
 }
 
 // Whether deleting several selected emails asks first. A permanent delete
@@ -8305,7 +8324,7 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
               if (isCurrentView() && fullEmails.length > 0) {
                 set((state) => {
                   const c = new Map(state.threadEmailsCache);
-                  c.set(tid, fullEmails);
+                  c.set(tid, shownMembers(fullEmails, conversationScope(state)));
                   return { threadEmailsCache: c };
                 });
               }
@@ -8410,8 +8429,9 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
       if (!routed) throw new Error('Not connected');
       const actionClient = routed;
 
-      // Fetch all emails in the thread
-      const emails = await actionClient.getThreadEmails(threadId, route.accountId);
+      // Fetch the thread's emails; what was thrown away stays out of it
+      // outside Trash.
+      const emails = shownMembers(await actionClient.getThreadEmails(threadId, route.accountId), conversationScope(get(), threadEmail));
 
       // Re-stamp the source reference so actions on thread emails resolve to the
       // right account (the fetched objects don't carry it).
@@ -8593,16 +8613,20 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
 
     try {
       const newCounts = new Map(get().threadEmailCounts);
+      // What was thrown away counts only while Trash is on screen.
+      const inTrash = trashOnScreen(get());
       for (const { ref, threadIds } of bySource.values()) {
         const { client: sourceClient, accountId } = resolveEmailActionContext(ref, client);
-        const threads = await sourceClient.getThreads([...threadIds], accountId);
-        for (const thread of threads) {
+        const counts: Record<string, number> = sourceClient.getShownThreadCounts
+          ? await sourceClient.getShownThreadCounts([...threadIds], accountId, { inTrash })
+          : Object.fromEntries((await sourceClient.getThreads([...threadIds], accountId)).map((t) => [t.id, t.emailIds?.length ?? 0]));
+        for (const [threadId, count] of Object.entries(counts)) {
           const key = threadKeyFor({
-            threadId: thread.id,
+            threadId,
             sourceClientAccountId: ref.sourceClientAccountId,
             sourceAccountId: ref.sourceAccountId,
           });
-          newCounts.set(key, thread.emailIds?.length ?? 0);
+          newCounts.set(key, count);
         }
       }
       set({ threadEmailCounts: newCounts });

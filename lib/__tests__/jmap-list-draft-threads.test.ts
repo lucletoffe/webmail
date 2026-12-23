@@ -81,7 +81,8 @@ describe('JMAPClient draft conversations (#1798)', () => {
     expect(result.draftThreads).toEqual({ d1: 't1', d2: 't9' });
     // The page itself is unchanged.
     expect(result.emails.map((e) => e.id)).toEqual(['e1']);
-    expect(result.threadCounts).toEqual({ t1: 2 });
+    // The conversations' members were not answered: no counts, the store asks again.
+    expect(result.threadCounts).toBeUndefined();
   });
 
   it('leaves out a draft thrown away into Trash, which keeps $draft there (#1950)', async () => {

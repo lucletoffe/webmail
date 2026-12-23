@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Email } from "@/lib/jmap/types";
-import type { EmailBlobContext } from "@/stores/email-store";
+import { conversationScope, useEmailStore, type EmailBlobContext } from "@/stores/email-store";
+import { shownMembers } from "@/lib/conversation-members";
 import { emailHooks } from "@/lib/plugin-hooks";
 
 export interface ViewConversation {
@@ -19,8 +20,9 @@ export interface ViewConversation {
 /**
  * The conversation around a message read outside the mail page (a message
  * window), fetched the way the mail page's reading pane fetches it: the
- * thread's ids, then their list properties, drafts left out except the open
- * one, oldest first. A conversation of one message is none.
+ * thread's ids, then their list properties, what was thrown away and drafts
+ * left out except the open one, oldest first. A conversation of one message
+ * is none.
  */
 export function useViewConversation({ enabled, email, source, onChanged }: {
   enabled: boolean;
@@ -50,7 +52,8 @@ export function useViewConversation({ enabled, email, source, onChanged }: {
       const ids = thread?.emailIds ?? [];
       if (ids.length < 2) return null;
       const emails = await client.getSomeEmails(ids, source.accountId);
-      return emails
+      const open = emails.find((e) => e.id === openId);
+      return shownMembers(emails, { ...conversationScope(useEmailStore.getState(), open), openId })
         .filter((e) => e.id === openId || !e.keywords?.$draft)
         .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
     })().catch(() => null).then((emails) => {

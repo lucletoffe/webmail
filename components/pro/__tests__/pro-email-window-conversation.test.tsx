@@ -49,6 +49,7 @@ vi.mock('@/stores/auth-store', () => ({
 }));
 vi.mock('@/stores/email-store', () => ({
   resolveEmailBlobContext: (_email: unknown, client: unknown) => ({ client }),
+  conversationScope: () => ({ trashIds: new Set(), inTrash: false }),
   useEmailStore: selectorStore({
     fetchEmailContent: async () => null,
     deleteEmail: async () => {},

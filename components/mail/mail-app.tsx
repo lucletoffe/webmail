@@ -71,7 +71,7 @@ import { connectedAccountsGrew, unifiedEmptySummary } from "@/lib/unified-mailbo
 import { messagePriorityFromHeaders, type MessagePriority } from "@/lib/message-priority";
 import { LazyKeyboardShortcutsModal } from "@/components/lazy-keyboard-shortcuts-modal";
 import { lazyComponent } from "@/lib/lazy-component";
-import { useEmailStore, listShowsEachMessageIn, mailboxesInView, annotateScheduledEmails, annotateScheduledEmail, pendingInitialData, buildUnifiedAccountClients, unifiedScopeOptions, invalidateUnifiedMailboxes, captureViewToken, ArchiveMailboxNotFoundError, ensureArchiveMailbox, resolveSelectedEmails, resolveUnstampedEmailAccountId, resolveEmailBlobContext, resolveEmailActionContext, emailWriteSource, emailLinkSource, type EmailBlobContext, type EmailWriteSource, emptyFolderMovesToTrash, bulkDeleteIsPermanent, shouldConfirmBulkDelete, viewedFolder, isAggregateListView, removalFolder, canRemoveFromFolder, restoreBatchesFor, restoreBatchesForSelection, TrashMailboxNotFoundError, type EmailRestoreBatch , type CrossAccountMoveReceipt, moveFoldersFor, type MoveFolderUnavailableError } from "@/stores/email-store";
+import { useEmailStore, listShowsEachMessageIn, mailboxesInView, annotateScheduledEmails, annotateScheduledEmail, pendingInitialData, buildUnifiedAccountClients, unifiedScopeOptions, invalidateUnifiedMailboxes, captureViewToken, ArchiveMailboxNotFoundError, ensureArchiveMailbox, resolveSelectedEmails, resolveUnstampedEmailAccountId, resolveEmailBlobContext, resolveEmailActionContext, emailWriteSource, emailLinkSource, type EmailBlobContext, type EmailWriteSource, emptyFolderMovesToTrash, bulkDeleteIsPermanent, shouldConfirmBulkDelete, viewedFolder, conversationScope, isAggregateListView, removalFolder, canRemoveFromFolder, restoreBatchesFor, restoreBatchesForSelection, TrashMailboxNotFoundError, type EmailRestoreBatch , type CrossAccountMoveReceipt, moveFoldersFor, type MoveFolderUnavailableError } from "@/stores/email-store";
 import { useMoveFolders, useMoveUnavailableHint } from "@/hooks/use-move-folders";
 import { findDraftIdentityIdForLogin, listRowSource, resolveDraftSource, type DraftSource } from "@/lib/draft-source";
 import { useRemoveFromFolder } from "@/hooks/use-remove-from-folder";
@@ -81,6 +81,7 @@ import { fileReplyWithOriginal, fileWithOriginalTargets } from "@/lib/outgoing/f
 import { currentStoreEpoch } from "@/lib/store-epoch";
 import { discardWithUndo } from "@/lib/compose/draft-close-toast";
 import { findReplyDraft, threadDrafts } from "@/lib/reply-drafts";
+import { shownMembers } from "@/lib/conversation-members";
 import { cancelFailureToast, partlyRefusedWarning, rescheduleFailureToast, rescheduledToast } from "@/lib/send-failure-message";
 import { formatScheduledSendAt } from "@/lib/scheduled-send-label";
 import { runUndoSendCountdown, startSendProgress, UNDO_TOAST_SLACK_MS, undoEndsAt } from "@/lib/outgoing/send-progress-toast";
@@ -2649,7 +2650,11 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
     };
     setLoadingEmail(true);
     try {
-      const threadEmails = await activeClient.getThreadEmails(link.id, link.ownerAccountId);
+      // A link names no message: what was thrown away stays out.
+      const threadEmails = shownMembers(
+        await activeClient.getThreadEmails(link.id, link.ownerAccountId),
+        conversationScope(useEmailStore.getState()),
+      );
       if (openSeq !== conversationOpenSeqRef.current) return;
       const [group] = groupEmailsByThread(threadEmails);
       if (!group) {
@@ -5827,14 +5832,17 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
         e.sourceAccountId = ref.sourceAccountId;
       }
       const scheduledSubmissionByEmailId = useEmailStore.getState().scheduledSubmissionByEmailId;
-      const annotated = annotateScheduledEmails(emails, scheduledSubmissionByEmailId);
+      // What was thrown away (only in Trash) stays out, and with it every
+      // old version of a draft: the drafts left are live ones.
+      const shown = shownMembers(
+        annotateScheduledEmails(emails, scheduledSubmissionByEmailId),
+        { ...conversationScope(useEmailStore.getState(), ref), openId: ref.id },
+      );
       conversationDraftsRef.current = {
         threadId: ref.threadId, emailId: ref.id,
-        drafts: annotated.filter((e) => e.id !== ref.id && e.keywords?.$draft),
+        drafts: shown.filter((e) => e.id !== ref.id && e.keywords?.$draft),
       };
-      return annotated
-        .filter((e) => e.id === ref.id || !e.keywords?.$draft)
-        .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+      return shown.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
     })().catch(() => null);
     mvConversationLoadRef.current = { client: threadClient, accountId, threadId: ref.threadId, emailId: ref.id, startedAt: Date.now(), promise };
     return promise;
@@ -5914,9 +5922,10 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
     });
   };
 
-  // The open message's reply draft (compose-p2-6), also in Mountain View,
-  // whose conversation leaves drafts out (#1937). Not on a phone, whose
-  // conversation lists them.
+  // The open message's reply draft (compose-p2-6), also in Mountain View:
+  // shown under the message it answers, and so left out of the conversation's
+  // cards, where the other live drafts are (readerConversation). Not on a
+  // phone, whose conversation lists them all.
   const replyDraftMessageIds = String(selectedEmail?.messageId ?? '');
   useEffect(() => {
     const open = selectedEmail;
@@ -5952,10 +5961,13 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the open message and what can change its drafts
   }, [selectedEmail?.id, replyDraftMessageIds, mvConversationResult, replyDraftScan, client, isMobile, isScheduledView]);
-  // A composer closing may have saved, sent or discarded a reply draft.
+  // A composer closing may have saved, sent or discarded a reply draft, or
+  // one of the conversation's drafts: both are read again.
   const scanReplyDrafts = () => {
     const open = useEmailStore.getState().selectedEmail;
-    if (open) setReplyDraftScan((prev) => ({ emailId: open.id, n: (prev?.n ?? 0) + 1 }));
+    if (!open) return;
+    setReplyDraftScan((prev) => ({ emailId: open.id, n: (prev?.n ?? 0) + 1 }));
+    if (readerConversationView && !isMobile) void confirmConversation(open);
   };
   const composerWasOpenRef = useRef(showComposer);
   useEffect(() => {
@@ -5966,10 +5978,23 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
     const kept = replyDraft;
     if (!kept) return;
     setReplyDraft(null);
+    // Nor does the conversation show it as a draft card while Undo is offered.
+    noteDiscardingDraft(kept.draft.id);
     discardWithUndo(() => {
       void handleDiscardDraft(kept.draft.id, kept.source).then(scanReplyDrafts);
-    }, { discarded: tComposeUx('draft_discarded'), undo: tComposeUx('undo') }, () => setReplyDraft(kept));
+    }, { discarded: tComposeUx('draft_discarded'), undo: tComposeUx('undo') }, () => {
+      forgetDiscardingDraft(kept.draft.id);
+      setReplyDraft(kept);
+    });
   };
+
+  // The conversation on screen without the reply draft shown under the open
+  // message (it has its own bar) and the drafts being discarded.
+  const replyBarDraftId = replyDraft && selectedEmail && replyDraft.emailId === selectedEmail.id ? replyDraft.draft.id : null;
+  const readerConversation = useMemo(
+    () => mvConversation?.filter((e) => e.id !== replyBarDraftId && !discardingDraftIds.has(e.id)),
+    [mvConversation, replyBarDraftId, discardingDraftIds],
+  );
 
   const patchMvConversation = (id: string, patch: (e: Email) => Email) =>
     setMvConversationResult(prev => prev ? {
@@ -6428,10 +6453,13 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
     setActiveView("viewer");
 
     try {
-      const emails = await source.client.getThreadEmails(thread.threadId, source.accountId);
+      const ref = thread.latestEmail;
+      const emails = shownMembers(
+        await source.client.getThreadEmails(thread.threadId, source.accountId),
+        { ...conversationScope(useEmailStore.getState(), ref), openId: ref.id },
+      );
       if (openSeq !== conversationOpenSeqRef.current) return;
       // Preserve UI identity stamps; direct-folder messages stay unstamped.
-      const ref = thread.latestEmail;
       setConversationEmails(emails.map(e => ({
         ...e,
         accountId: ref.accountId,
@@ -7531,7 +7559,7 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
                       total: Math.max(activeEmails.length, mailboxes.find((mb) => mb.id === selectedMailbox)?.totalEmails ?? (isUnifiedView ? listQueryTotal : 0)),
                     } : undefined}
                     mvFolderName={mvShell && !isScheduledView && !isUnifiedView ? currentMailboxName : undefined}
-                    mvConversation={readerConversationView ? mvConversation ?? undefined : undefined}
+                    mvConversation={readerConversationView ? readerConversation : undefined}
                     conversationPane={paneConversationView}
                     mvConversationPending={readerConversationView && !!selectedEmail && mvConversationLoading === selectedEmail.threadId}
                     onLoadConversationEmail={readerConversationView ? (e) => void handleLoadConversationEmail(e) : undefined}
@@ -7560,6 +7588,12 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
                     onOpenInWindow={!isEmbedded && !isMobile && openEmailInWindow && selectedEmail ? () => openEmailInWindow(selectedEmail) : undefined}
                     isFullscreen={fullscreenReading}
                     onEditDraft={handleEditDraft}
+                    onEditConversationDraft={readerConversationView ? (draft) => {
+                      void handleEditDraft(draft, {
+                        accountId: mvBlobSource.accountId,
+                        localAccountId: mvBlobSource.clientAccountId ?? activeAccountId ?? undefined,
+                      }).catch(reportDraftOpenFailure);
+                    } : undefined}
                     onEditAsNew={selectedEmail ? () => { void handleEditAsNew(selectedEmail).catch(reportEditAsNewFailure); } : undefined}
                     onCancelScheduledForEdit={async () => {
                       if (!client || !selectedEmail) return;
