@@ -20,9 +20,9 @@ export interface ViewConversation {
 /**
  * The conversation around a message read outside the mail page (a message
  * window), fetched the way the mail page's reading pane fetches it: the
- * thread's ids, then their list properties, what was thrown away and drafts
- * left out except the open one, oldest first. A conversation of one message
- * is none.
+ * thread's ids, then their list properties, what was thrown away left out
+ * (lib/conversation-members), live drafts kept, oldest first. A conversation
+ * of one message is none.
  */
 export function useViewConversation({ enabled, email, source, onChanged }: {
   enabled: boolean;
@@ -32,6 +32,8 @@ export function useViewConversation({ enabled, email, source, onChanged }: {
 }): ViewConversation {
   const threadId = enabled ? email?.threadId ?? null : null;
   const openId = email?.id ?? null;
+  const login = email?.sourceClientAccountId;
+  const account = email?.sourceAccountId;
   const [result, setResult] = useState<{ threadId: string; emails: Email[] } | null>(null);
   const [pending, setPending] = useState(false);
   const seqRef = useRef(0);
@@ -53,15 +55,18 @@ export function useViewConversation({ enabled, email, source, onChanged }: {
       if (ids.length < 2) return null;
       const emails = await client.getSomeEmails(ids, source.accountId);
       const open = emails.find((e) => e.id === openId);
-      return shownMembers(emails, { ...conversationScope(useEmailStore.getState(), open), openId })
-        .filter((e) => e.id === openId || !e.keywords?.$draft)
+      // The conversation's account: the one the message was read in (stampProSource).
+      const where = login
+        ? { clientAccountId: login, accountId: account }
+        : { clientAccountId: source.clientAccountId, accountId: source.accountId };
+      return shownMembers(emails, { ...conversationScope(useEmailStore.getState(), open, where), openId })
         .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
     })().catch(() => null).then((emails) => {
       if (seq !== seqRef.current) return;
       setResult(emails && emails.length > 1 ? { threadId, emails } : null);
       setPending(false);
     });
-  }, [threadId, openId, source.client, source.accountId]);
+  }, [threadId, openId, login, account, source.client, source.accountId, source.clientAccountId]);
 
   const patch = useCallback((id: string, change: (e: Email) => Email) => {
     setResult((prev) => (prev ? { ...prev, emails: prev.emails.map((e) => (e.id === id ? change(e) : e)) } : prev));

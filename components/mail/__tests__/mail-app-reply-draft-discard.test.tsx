@@ -44,20 +44,23 @@ vi.mock('@/components/email/email-composer', () => ({
 }));
 vi.mock('@/components/search/mv-search-form', () => ({ MvSearchForm: () => null }));
 vi.mock('@/components/email/email-viewer', () => ({
-  EmailViewer: ({ onReply, onReplyAll, replyDraft, mvInlineComposer }: { onReply: () => void; onReplyAll: (arg?: unknown) => void; replyDraft?: { onEdit: () => void } | null; mvInlineComposer?: React.ReactNode }) => (
+  EmailViewer: ({ onReply, onReplyAll, replyDraft, mvInlineComposer, mvConversation }: { onReply: () => void; onReplyAll: (arg?: unknown) => void; replyDraft?: { onEdit: () => void; onDiscard: () => void } | null; mvInlineComposer?: React.ReactNode; mvConversation?: Array<{ id: string }> }) => (
     <div data-testid="viewer">
       {mvInlineComposer}
       <button onClick={() => onReply()}>stub reply</button>
       {/* As the reader's buttons did: the click event reaches the host. */}
       <button onClick={(event) => onReplyAll(event)}>stub reply all</button>
       {replyDraft && <button data-testid="reply-draft-edit" onClick={replyDraft.onEdit}>edit draft</button>}
+      {replyDraft && <button data-testid="reply-draft-discard" onClick={replyDraft.onDiscard}>discard draft</button>}
+      <div data-testid="conversation" data-ids={(mvConversation ?? []).map((e) => e.id).join(',')} />
     </div>
   ),
 }));
 vi.mock('@/lib/reply-drafts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/reply-drafts')>()),
   threadDrafts: async () => server.drafts,
-  findReplyDraft: async (drafts: unknown[]) => drafts[0] ?? null,
+  // The draft that answers the open message (m1).
+  findReplyDraft: async (drafts: Array<{ inReplyTo?: string[] }>) => drafts.find((d) => d.inReplyTo?.includes('m1@example.org')) ?? null,
 }));
 vi.mock('@/components/layout/navigation-rail', () => ({ NavigationRail: () => null }));
 vi.mock('@/components/layout/calendar-event-notification-toaster', () => ({ CalendarEventNotificationToaster: () => null }));
@@ -100,6 +103,9 @@ const DRAFT = {
   hasAttachment: false, textBody: [{ partId: '1', type: 'text/plain' }], htmlBody: [], bodyValues: { '1': { value: 'My answer' } },
 };
 
+// Another live draft of the conversation, answering nothing open.
+const OTHER_DRAFT = { ...DRAFT, id: 'd2', inReplyTo: [], subject: 'Plans, bis', receivedAt: '2026-11-01T12:00:00Z', preview: 'Another' };
+
 const deleteEmail = vi.fn(async (id: string) => { server.drafts = server.drafts.filter((d) => d.id !== id); });
 
 beforeEach(() => {
@@ -116,7 +122,7 @@ beforeEach(() => {
     getEmail: vi.fn(async (id: string) => server.drafts.find((d) => d.id === id) ?? null),
     deleteEmail,
     getThread: async () => ({ emailIds: ['m1', ...server.drafts.map((d) => d.id)] }),
-    getSomeEmails: async () => server.drafts,
+    getSomeEmails: async () => [MESSAGE, ...server.drafts],
   };
   useAuthStore.setState({
     isAuthenticated: true, isLoading: false, client: client as never, activeAccountId: 'login-a', identities: [],
@@ -236,5 +242,68 @@ describe('a reply draft in Mountain View (#1937)', () => {
     await waitFor(() => expect(composerDraft()).toBe('d1'));
     // In the conversation, as a new reply opens, not in a window over the list.
     expect(screen.getByTestId('stub-composer').closest('[data-testid="viewer"]')).not.toBeNull();
+  });
+});
+
+// The reply draft has its bar under the message; the conversation's other
+// live drafts are its cards. A draft is never both, also not while its
+// discard can still be undone.
+describe('the conversation and the reply draft bar', () => {
+  beforeEach(() => {
+    useSettingsStore.setState({ interfaceLayout: 'mountain-view' } as never);
+    server.drafts = [DRAFT, OTHER_DRAFT];
+  });
+  const cards = () => screen.getByTestId('conversation').getAttribute('data-ids');
+
+  it('shows the reply draft in its bar only, the other live draft as a card', async () => {
+    render(<MailApp />);
+    await screen.findByTestId('reply-draft-edit');
+    await waitFor(() => expect(cards()).toBe('m1,d2'));
+  });
+
+  it('keeps the discarded draft out of the cards while Undo is offered, and after the delete', async () => {
+    render(<MailApp />);
+    await screen.findByTestId('reply-draft-edit');
+    await waitFor(() => expect(cards()).toBe('m1,d2'));
+
+    fireEvent.click(screen.getByTestId('reply-draft-discard'));
+    await settle();
+    expect(screen.queryByTestId('reply-draft-edit')).toBeNull();
+    expect(cards()).toBe('m1,d2');
+
+    // Undo is over (the page going away ends it at once): the draft goes.
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    await waitFor(() => expect(deleteEmail).toHaveBeenCalledWith('d1', undefined));
+    await settle();
+    expect(screen.queryByTestId('reply-draft-edit')).toBeNull();
+    expect(cards()).toBe('m1,d2');
+  });
+
+  it('brings the bar back when the delete fails', async () => {
+    deleteEmail.mockImplementationOnce(async () => { throw new Error('refused'); });
+    render(<MailApp />);
+    await screen.findByTestId('reply-draft-edit');
+
+    fireEvent.click(screen.getByTestId('reply-draft-discard'));
+    await settle();
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    await waitFor(() => expect(deleteEmail).toHaveBeenCalledWith('d1', undefined));
+    // Still on the server: its bar is back, and it is still no card.
+    expect(await screen.findByTestId('reply-draft-edit')).toBeTruthy();
+    expect(cards()).toBe('m1,d2');
+  });
+
+  it('reads the conversation again when a composer closes', async () => {
+    server.drafts = [DRAFT];
+    render(<MailApp />);
+    await screen.findByTestId('reply-draft-edit');
+    await waitFor(() => expect(cards()).toBe('m1'));
+
+    fireEvent.click(screen.getByText('stub reply'));
+    await screen.findByTestId('stub-composer');
+    // A draft saved meanwhile in the conversation (another composer, another device).
+    server.drafts = [DRAFT, OTHER_DRAFT];
+    act(() => server.composer!.onClose());
+    await waitFor(() => expect(cards()).toBe('m1,d2'));
   });
 });

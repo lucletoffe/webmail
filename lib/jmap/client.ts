@@ -5519,9 +5519,18 @@ export class JMAPClient implements IJMAPClient {
    */
   async getShownThreadCounts(threadIds: string[], accountId?: string, options: { inTrash?: boolean } = {}): Promise<Record<string, number>> {
     const targetAccountId = accountId || this.accountId;
-    const threads = await this.getThreads(threadIds, accountId);
-    const response = await this.request([["Mailbox/query", { accountId: targetAccountId, filter: { role: "trash" } }, "draftTrash"]]);
-    const trashIds = trashIdsFrom(response.methodResponses) ?? new Set<string>();
+    const threads: Thread[] = [];
+    // The Trash rides along with the first Thread/get.
+    let trashIds = new Set<string>();
+    for (const [i, batchIds] of batched(threadIds, this.getMaxObjectsInGet()).entries()) {
+      const response = await this.request([
+        ["Thread/get", { accountId: targetAccountId, ids: batchIds }, "0"],
+        ...(i === 0 ? [["Mailbox/query", { accountId: targetAccountId, filter: { role: "trash" } }, "draftTrash"] as JMAPMethodCall] : []),
+      ]);
+      const answer = response.methodResponses?.find((r) => r[0] === "Thread/get");
+      if (answer) threads.push(...((answer[1].list || []) as Thread[]));
+      if (i === 0) trashIds = trashIdsFrom(response.methodResponses) ?? trashIds;
+    }
     const members = new Map<string, Email>();
     for (const batchIds of batched(threads.flatMap((t) => t.emailIds ?? []), this.getMaxObjectsInGet())) {
       const answer = await this.request([

@@ -2653,7 +2653,7 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
       // A link names no message: what was thrown away stays out.
       const threadEmails = shownMembers(
         await activeClient.getThreadEmails(link.id, link.ownerAccountId),
-        conversationScope(useEmailStore.getState()),
+        conversationScope(useEmailStore.getState(), null, source),
       );
       if (openSeq !== conversationOpenSeqRef.current) return;
       const [group] = groupEmailsByThread(threadEmails);
@@ -5981,7 +5981,11 @@ export function MailApp({ linkSegments: routeSegments }: MailAppProps = {}) {
     // Nor does the conversation show it as a draft card while Undo is offered.
     noteDiscardingDraft(kept.draft.id);
     discardWithUndo(() => {
-      void handleDiscardDraft(kept.draft.id, kept.source).then(scanReplyDrafts);
+      // As the composer's discard does: once it is gone, or failed to go.
+      void handleDiscardDraft(kept.draft.id, kept.source).finally(() => {
+        forgetDiscardingDraft(kept.draft.id);
+        scanReplyDrafts();
+      });
     }, { discarded: tComposeUx('draft_discarded'), undo: tComposeUx('undo') }, () => {
       forgetDiscardingDraft(kept.draft.id);
       setReplyDraft(kept);

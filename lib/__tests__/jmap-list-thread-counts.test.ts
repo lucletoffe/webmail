@@ -107,8 +107,7 @@ describe('JMAPClient.getEmails thread counts', () => {
 
   it('counts in requests of its own when the page could not', async () => {
     const c = await client([], {
-      'Thread/get': [threads],
-      'Mailbox/query': [trash],
+      'Thread/get': [threads, trash],
       'Email/get': [['Email/get', { list: (members[1] as { list: unknown[] }).list }, '0']],
     });
     (c as unknown as { capabilities: Record<string, unknown> }).capabilities['urn:ietf:params:jmap:core'] = { maxObjectsInGet: 2 };
@@ -118,5 +117,8 @@ describe('JMAPClient.getEmails thread counts', () => {
     // The members in batches the server takes.
     const gets = sent.filter((calls) => calls[0][0] === 'Email/get').map((calls) => calls[0][1].ids);
     expect(gets.slice(0, 2)).toEqual([['e1', 'x'], ['y', 'e2']]);
+    // The Trash rides along with the threads: no round trip of its own.
+    expect(sent.some((calls) => calls[0][0] === 'Mailbox/query')).toBe(false);
+    expect(sent.find((calls) => calls[0][0] === 'Thread/get')!.map((call) => call[0])).toEqual(['Thread/get', 'Mailbox/query']);
   });
 });

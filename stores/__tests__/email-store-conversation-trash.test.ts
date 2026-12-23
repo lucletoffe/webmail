@@ -56,4 +56,22 @@ describe('a conversation outside Trash', () => {
     expect(scope.inTrash).toBe(true);
     expect(conversationScope(useEmailStore.getState(), thread[0]).inTrash).toBe(false);
   });
+
+  it('keeps the row it unfolds from Trash, even an old draft', async () => {
+    useEmailStore.setState({ selectedMailbox: 'trash', emails: [thread[2]] });
+    const emails = await useEmailStore.getState().fetchThreadEmails(client, 't');
+    // old2, another old version, stays out; what else was thrown away shows in Trash.
+    expect(emails.map((e) => e.id)).toEqual(['r1', 's1', 'old1', 'live']);
+  });
+
+  it("takes the Trash of the conversation's account, not the one on screen", () => {
+    useEmailStore.setState({ accountMailboxes: { 'other|acct-b': [mailbox('inbox', 'inbox'), mailbox('bin', 'trash')] } });
+    const elsewhere = { ...mail('b1', 'bin'), sourceClientAccountId: 'other', sourceAccountId: 'acct-b' };
+    expect([...conversationScope(useEmailStore.getState(), elsewhere).trashIds]).toEqual(['bin']);
+    expect(conversationScope(useEmailStore.getState(), elsewhere).inTrash).toBe(true);
+    // Named by the caller (a message window), the login's own account included.
+    expect([...conversationScope(useEmailStore.getState(), null, { clientAccountId: 'login' }).trashIds]).toEqual(['trash']);
+    // An account whose folders are not loaded has no Trash: nothing is left out.
+    expect(conversationScope(useEmailStore.getState(), null, { clientAccountId: 'gone', accountId: 'acct-c' }).trashIds.size).toBe(0);
+  });
 });

@@ -1865,7 +1865,7 @@ function sourceRowMatcher(state: EmailStore, emailId: string, login: string, acc
  * The folders of JMAP account `accountId` as `login` lists them. A folder
  * without an account id is one of the login's own account.
  */
-export function accountFolders(state: EmailStore, login: string, accountId: string, ownAccountId: string): Mailbox[] {
+export function accountFolders(state: Pick<EmailStore, 'accountMailboxes' | 'mailboxes'>, login: string, accountId: string, ownAccountId: string): Mailbox[] {
   const cached = state.accountMailboxes[sourceMailboxesKey(login, accountId)];
   if (cached) return cached;
   const list = login === useAuthStore.getState().activeAccountId ? state.mailboxes : state.accountMailboxes[login];
@@ -3809,16 +3809,29 @@ export function viewedFolder(
 }
 
 /**
- * What a conversation opened on `open` shows of the folders on screen (see
- * lib/conversation-members): what was thrown away only while Trash is on
- * screen or the message opened is itself in Trash alone.
+ * What a conversation opened on `open` shows (see lib/conversation-members):
+ * what was thrown away only while Trash is on screen or the message opened is
+ * itself in Trash alone. The Trash is that of the conversation's account:
+ * `where`, else the login and account `open` is stamped with, else the
+ * folders on screen. Folder ids repeat across accounts, so an account whose
+ * folders are not loaded has no Trash and nothing is left out.
  */
 export function conversationScope(
   state: Parameters<typeof trashOnScreen>[0],
-  open?: Pick<Email, 'mailboxIds'> | null,
+  open?: Pick<Email, 'mailboxIds' | 'sourceClientAccountId' | 'sourceAccountId'> | null,
+  where: EmailWriteSource = { clientAccountId: open?.sourceClientAccountId, accountId: open?.sourceAccountId },
 ): ConversationScope {
-  const trashIds = new Set(mailboxesInView(state).filter((mb) => mb.role === 'trash').map((mb) => mb.id));
+  const trashIds = new Set(conversationFolders(state, where).filter((mb) => mb.role === 'trash').map((mb) => mb.id));
   return { trashIds, inTrash: trashOnScreen(state) || (!!open && isOnlyInMailboxes(open.mailboxIds, trashIds)) };
+}
+
+/** The folders of the account `where` names (its login's own when no account), else those on screen. */
+function conversationFolders(state: Pick<EmailStore, 'viewingAccountId' | 'accountMailboxes' | 'mailboxes'>, where: EmailWriteSource): Mailbox[] {
+  const login = where.clientAccountId;
+  if (!login) return mailboxesInView(state);
+  const own = loginClient(login)?.getAccountId();
+  const account = where.accountId ?? own;
+  return account ? accountFolders(state, login, account, own ?? '') : [];
 }
 
 /** Whether the list on screen is a Trash (a folder, or the unified "All Trash"). */
@@ -8324,7 +8337,8 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
               if (isCurrentView() && fullEmails.length > 0) {
                 set((state) => {
                   const c = new Map(state.threadEmailsCache);
-                  c.set(tid, shownMembers(fullEmails, conversationScope(state)));
+                  const row = state.emails.find((e) => threadKeyFor(e) === tid);
+                  c.set(tid, shownMembers(fullEmails, { ...conversationScope(state, row), openId: row?.id }));
                   return { threadEmailsCache: c };
                 });
               }
@@ -8430,8 +8444,11 @@ export const useEmailStore = create<EmailStore>((set, get) => ({
       const actionClient = routed;
 
       // Fetch the thread's emails; what was thrown away stays out of it
-      // outside Trash.
-      const emails = shownMembers(await actionClient.getThreadEmails(threadId, route.accountId), conversationScope(get(), threadEmail));
+      // outside Trash. The row it unfolds from stays, wherever it is.
+      const emails = shownMembers(
+        await actionClient.getThreadEmails(threadId, route.accountId),
+        { ...conversationScope(get(), threadEmail), openId: threadEmail?.id },
+      );
 
       // Re-stamp the source reference so actions on thread emails resolve to the
       // right account (the fetched objects don't carry it).
