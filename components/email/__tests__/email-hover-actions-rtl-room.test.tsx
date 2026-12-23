@@ -77,13 +77,29 @@ describe('the room a row keeps for its hover actions', () => {
 
   it('keeps right-to-left text clear of the strip', () => {
     const css = readFileSync(path.resolve(__dirname, '../../../app/globals.css'), 'utf8');
-    const rule = css.match(/html\[dir="rtl"\] \[data-menu-row\]\[data-hover-actions-shown\] > \[data-row-text\] \{([^}]*)\}/);
+    const rule = css.match(/html\[dir="rtl"\] \[data-menu-row\]\[data-hover-actions-shown\] \[data-row-header\] ~ \* \{([^}]*)\}/);
+    expect(css).toContain('[data-hover-actions-shown] > [data-row-text="line"]');
     expect(rule).not.toBeNull();
     expect(rule![1]).toMatch(/padding-inline-end:\s*calc\(var\(--row-actions-w/);
   });
 
-  it('marks the text cell of both list rows', () => {
+  it('marks the text cell and the header of both list rows', () => {
     const source = readFileSync(path.resolve(__dirname, '../thread-list-item.tsx'), 'utf8');
-    expect(source.match(/role="gridcell"\s+data-row-text=""\s+className=\{cn\('px-3'/g)).toHaveLength(2);
+    expect(source.match(/role="gridcell"\s+data-row-text=\{rowLayout\}\s+className=\{cn\('px-3'/g)).toHaveLength(2);
+    expect(source.match(/<div data-row-header="" className="flex/g)).toHaveLength(2);
   });
+});
+
+it.each(['inline', 'floating'] as const)('starts %s actions below the entire wrapped metadata line', (mode) => {
+  useSettingsStore.setState({ hoverActionsMode: mode, hoverActionsCorner: 'top-right' });
+  width.value = 120;
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(8);
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(42);
+  const { getByTestId } = render(
+    <div data-menu-row="">
+      <div data-row-text=""><div data-row-header="">Tag · 3 messages · Today</div></div>
+      <EmailHoverActions email={email} onDelete={vi.fn()} />
+    </div>,
+  );
+  expect(getByTestId('hover-action-delete').closest('.absolute')).toHaveStyle({ top: '50px' });
 });

@@ -628,6 +628,7 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
     // one-line layout is shaped that way, so the two conditions travel
     // together.
     const mvRow = interfaceLayout === 'mountain-view' && oneLineRow;
+    const rowLayout = mvRow ? "mv" : oneLineRow ? "line" : "stacked";
     const mvMobileRow = interfaceLayout === 'mountain-view' && isMobile;
     const trimmedPreview = cleanPreview(email.preview);
     const inlinePreview = showPreview && trimmedPreview ? ` ${trimmedPreview}` : '';
@@ -861,7 +862,7 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
         )}
         <div
           role="gridcell"
-          data-row-text=""
+          data-row-text={rowLayout}
           className={cn('px-3', showRowActionButton && onContextMenu && 'pe-12', oneLineRow ? 'flex items-center' : 'flex items-start', mvRow && 'min-h-[var(--list-item-height)]', swipeEnabled && 'relative z-10 bg-inherit')}
           style={{ gap: 'var(--density-item-gap)', paddingBlock: mvRow ? undefined : 'var(--density-item-py)', transform: swipeEnabled && offsetX ? `translateX(${offsetX}px)` : undefined, transition: swipeEnabled && offsetX === 0 ? 'transform 200ms ease-out' : undefined }}
         >
@@ -1032,7 +1033,7 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
               </>
             ) : (
               <>
-                <div className="flex items-center justify-between gap-2 mb-1">
+                <div data-row-header="" className="flex items-center justify-between gap-2 mb-1">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     {isUnifiedView && email.accountId && accountColor && showAccountDot && (
                       <span
@@ -1165,7 +1166,7 @@ const SingleEmailItem = React.forwardRef<HTMLDivElement, SingleEmailItemProps>(
           // A cell of its own: a row holds cells, not buttons (SR-01).
           <div role="gridcell">
           <EmailHoverActions
-            key={emailKeyFor(email)}
+            key={rowLayout + emailKeyFor(email)}
             email={email}
             backgroundClassName={resolvedRowTint ? resolvedRowTint : mvRow ? mvHoverBackground(isChecked, isUnread, selected) : ((selected || isChecked) ? "bg-accent" : "bg-muted")}
             onToggleStar={onToggleStar}
@@ -1279,6 +1280,7 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
     // one-line layout is shaped that way, so the two conditions travel
     // together.
     const mvRow = interfaceLayout === 'mountain-view' && oneLineRow;
+    const rowLayout = mvRow ? "mv" : oneLineRow ? "line" : "stacked";
     const mvMobileRow = interfaceLayout === 'mountain-view' && isMobile;
     const trimmedPreview = cleanPreview(latestEmail.preview);
     const inlinePreview = showPreview && trimmedPreview ? ` ${trimmedPreview}` : '';
@@ -1612,7 +1614,7 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
           )}
           <div
             role="gridcell"
-            data-row-text=""
+            data-row-text={rowLayout}
             className={cn('px-3', showRowActionButton && onContextMenu && 'pe-12', oneLineRow ? 'flex items-center' : 'flex items-start', mvRow && 'min-h-[var(--list-item-height)]', threadSwipeEnabled && 'relative z-10 bg-inherit')}
             style={{ gap: 'var(--density-item-gap)', paddingBlock: mvRow ? undefined : 'var(--density-item-py)', transform: threadSwipeEnabled && threadOffsetX ? `translateX(${threadOffsetX}px)` : undefined, transition: threadSwipeEnabled && threadOffsetX === 0 ? 'transform 200ms ease-out' : undefined }}
           >
@@ -1859,7 +1861,7 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
                 </>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <div data-row-header="" className="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       {isUnifiedView && latestEmail.accountId && threadAccountColor && showAccountDot && (
                         <span
@@ -2002,6 +2004,7 @@ const ConversationRow = React.forwardRef<HTMLDivElement, ThreadListItemProps>(
           {hoverActionsArmed && !latestEmail.isScheduled && (
             <div role="gridcell">
             <EmailHoverActions
+              key={rowLayout}
               email={latestEmail}
               unread={hasUnread}
               backgroundClassName={rowTint ? rowTint : mvRow ? mvHoverBackground(isChecked, hasUnread, isSelected) : ((isSelected || isChecked) ? "bg-accent" : "bg-muted")}
